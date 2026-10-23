@@ -1,0 +1,87 @@
+from pathlib import Path
+
+from pydantic import Field, SecretStr, model_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+    host: str = "127.0.0.1"
+    port: int = Field(8000, ge=1, le=65535)
+    deepseek_url: str = "https://chat.deepseek.com/"
+    browser_profile_dir: Path = Path(".data/browser-profile")
+    target_browser_profile_dir: Path = Path(".data/target-browser-profiles")
+    browser_headless: bool = True
+    deepthink_enabled: bool = True
+    browser_workers: int = Field(1, ge=1, le=8)
+    min_ready_workers: int = Field(1, ge=1)
+    max_pending_requests: int = Field(50, ge=0, le=10000)
+    request_timeout_seconds: float = Field(900, gt=0)
+    worker_acquire_timeout_seconds: float = Field(900, gt=0)
+    page_ready_timeout_seconds: float = Field(20, gt=0)
+    prompt_fill_timeout_seconds: float = Field(60, gt=0, le=300)
+    ui_message_max_chars: int = Field(48000, ge=2048, le=900000)
+    ui_message_max_bytes: int = Field(64000, ge=4096, le=2000000)
+    context_transfer_dir: Path = Path(".data/context-transfers")
+    first_content_timeout_seconds: float = Field(120, gt=0)
+    generation_timeout_seconds: float = Field(840, gt=0)
+    generation_idle_timeout_seconds: float = Field(120, gt=0)
+    stream_heartbeat_seconds: float = Field(10, gt=0, le=60)
+    harness_stream_final_content: bool = False
+    harness_response_retries: int = Field(2, ge=0, le=2)
+    message_frequency_retries: int = Field(2, ge=0, le=3)
+    message_frequency_cooldown_seconds: float = Field(15, gt=0, le=300)
+    message_frequency_max_cooldown_seconds: float = Field(120, gt=0, le=600)
+    submission_interval_seconds: float = Field(1, ge=0, le=30)
+    submission_burst_size: int = Field(6, ge=0, le=100)
+    submission_burst_pause_seconds: float = Field(45, ge=0, le=600)
+    submission_recovery_interval_seconds: float = Field(10, ge=0, le=120)
+    submission_recovery_seconds: float = Field(300, ge=0, le=3600)
+    shutdown_timeout_seconds: float = Field(10, gt=0)
+    watchdog_interval_seconds: float = Field(30, ge=5)
+    response_stable_ms: int = Field(250, ge=0, le=2000)
+    response_completion_confirm_ms: int = Field(1000, ge=250, le=10000)
+    block_images: bool = False
+    block_media: bool = True
+    block_fonts: bool = False
+    local_api_key: SecretStr = SecretStr("")
+    debug_browser: bool = False
+    debug_screenshots: bool = False
+    log_level: str = "INFO"
+    assistant_selector: str = ""
+    reasoning_selector: str = ""
+    deepthink_selector: str = ""
+    search_selector: str = ""
+    search_sources_selector: str = ""
+    new_chat_selector: str = ""
+    send_selector: str = ""
+    stop_selector: str = ""
+    finished_selector: str = ""
+    conversation_cache_size: int = Field(1000, ge=1)
+    hybrid_chat_enabled: bool = True
+    hybrid_chat_reuse_until_failure: bool = True
+    hybrid_chat_cache_size: int = Field(64, ge=1, le=512)
+    hybrid_chat_max_chars: int = Field(900000, ge=1024, le=2000000)
+    hybrid_chat_max_turns: int = Field(0, ge=0, le=10000)
+    hybrid_chat_idle_seconds: float = Field(0, ge=0, le=86400)
+    max_prompt_chars: int = Field(900000, ge=1)
+    context_budget_bytes: int = Field(900000, ge=1024, le=8000000)
+    context_handoff_fraction: float = Field(1, ge=0.5, le=1)
+    max_response_chars: int = Field(200000, ge=1)
+    max_reasoning_chars: int = Field(200000, ge=1)
+    max_request_bytes: int = Field(8388608, ge=1024, le=16777216)
+    max_http_requests: int = Field(64, ge=1, le=1024)
+    request_body_timeout_seconds: float = Field(10, gt=0, le=120)
+    min_disk_free_mib: int = Field(256, ge=1)
+
+    @model_validator(mode="after")
+    def validate_configuration(self) -> "Settings":
+        if self.min_ready_workers > self.browser_workers:
+            raise ValueError("MIN_READY_WORKERS cannot exceed BROWSER_WORKERS")
+        if self.message_frequency_max_cooldown_seconds < self.message_frequency_cooldown_seconds:
+            raise ValueError("Maximum message-frequency cooldown cannot be below its base")
+        if self.deepseek_url != "https://chat.deepseek.com/":
+            raise ValueError("DEEPSEEK_URL must be the official HTTPS chat origin")
+        if self.log_level.upper() not in {"DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"}:
+            raise ValueError("Invalid LOG_LEVEL")
+        return self

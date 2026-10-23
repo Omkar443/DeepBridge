@@ -1,0 +1,220 @@
+import json
+import socket
+from pathlib import Path
+
+import pytest
+
+from app.cli import deepbridge as bridge
+from app.cli.deepbridge_windows import browser_url
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://example.com",
+        "file:///tmp/x",
+        "http://user@127.0.0.1:3081/",
+        "http://127.0.0.1:3081/execute",
+        "http://localhost:3081/",
+        "http://127.0.0.1:99999/",
+    ],
+)
+def test_browser_opener_rejects_non_harness_targets(url):
+    with pytest.raises(ValueError):
+        browser_url(url)
+
+
+def test_target_only_preserves_running_think_mode(monkeypatch):
+    args = bridge.parser().parse_args(["--target", "https://audit.example"])
+    observed = []
+
+    def fake_http(_port, path, *, body=None, timeout=3):
+        observed.append((path, body))
+        if path == "/health":
+            return 200, {"alive": True}
+        if path == "/ready":
+            return 200, {"ready": True}
+        return 200, {"deepthink_enabled": True}
+
+    monkeypatch.setattr(bridge, "http_json", fake_http)
+    bridge.ensure_gateway(args)
+    assert args.think is True
+    assert observed[-1] == ("/internal/preferences", {"deepthink_enabled": True})
+
+
+def test_browser_token_is_kept_out_of_process_arguments(monkeypatch, tmp_path):
+    args = bridge.parser().parse_args([])
+    monkeypatch.setenv("WSL_DISTRO_NAME", "kali-linux")
+    monkeypatch.setattr(bridge, "windows_python", lambda _: ["python.exe"])
+    monkeypatch.setattr(bridge, "windows_path", str)
+    captured = {}
+
+    def run(command, **kwargs):
+        captured.update(command=command, **kwargs)
+        return type("Result", (), {"returncode": 0, "stdout": '{"opened":true}'})()
+
+    monkeypatch.setattr(bridge.subprocess, "run", run)
+    bridge.windows_helper(args, "open", {"url": "http://127.0.0.1:3081/?token=PRIVATE"})
+    assert "PRIVATE" not in " ".join(captured["command"])
+    assert "PRIVATE" in captured["input"]
+
+
+def test_full_history_policy_preserves_tools_and_source(tmp_path):
+    package = tmp_path / "harness"
+    entry = package / "lib/bin.js"
+    source = package / "node_modules/@deepseek-ai/dsh-agent-presets/presets/standard"
+    source.mkdir(parents=True)
+    original = """- id: tool-fs
+  name: '@deepseek-ai/dsh-tool-fs'
+- id: compaction
+  name: cordis:group
+  config:
+    - id: compaction-basic
+      name: '@deepseek-ai/dsh-compaction-basic'
+
+    - id: tool-result-pruner
+      name: '@deepseek-ai/dsh-compaction-tool-result-pruner'
+"""
+    (source / "agent.cordis.yml").write_text(original)
+    target = bridge.full_history_presets(tmp_path / "managed", entry)
+    changed = (target / "standard/agent.cordis.yml").read_text()
+    assert "project-memory" in changed and "archiveRoot" in changed
+    assert (tmp_path / "managed/target-browser/index.mjs").is_file()
+    assert "@deepseek-ai/dsh-compaction-basic" not in changed
+    assert "- id: tool-result-pruner\n      disabled: true" in changed
+    assert "name: '@deepseek-ai/dsh-tool-fs'" in changed
+    assert (source / "agent.cordis.yml").read_text() == original
+
+
+def test_unknown_compaction_layout_fails_instead_of_silently_summarizing(tmp_path):
+    entry = tmp_path / "lib/bin.js"
+    source = tmp_path / "node_modules/@deepseek-ai/dsh-agent-presets/presets/standard"
+    source.mkdir(parents=True)
+    (source / "agent.cordis.yml").write_text("- name: '@deepseek-ai/dsh-compaction-basic'\n")
+    with pytest.raises(RuntimeError, match="layout changed"):
+        bridge.full_history_presets(tmp_path / "managed", entry)
+
+
+def test_unvalidated_harness_version_fails_before_installing_context_policy(tmp_path):
+    (tmp_path / "package.json").write_text('{"version":"0.9.0"}')
+    with pytest.raises(RuntimeError, match="validated"):
+        bridge.full_history_presets(tmp_path / "managed", tmp_path / "lib/bin.js")
+    assert not (tmp_path / "managed").exists()
+
+
+def test_project_memory_status_is_readonly_and_reports_no_research_text(tmp_path, monkeypatch):
+    import hashlib
+    import sqlite3
+
+    monkeypatch.setattr(bridge, "project_archive_root", lambda: tmp_path / "archives")
+    project = tmp_path / "project"
+    identity = hashlib.sha256(str(project.resolve()).encode()).hexdigest()
+    missing = bridge.memory_status(tmp_path, project)
+    assert not missing["archive_exists"]
+    assert not (tmp_path / "archives").exists()
+    path = tmp_path / "archives" / identity / "project.sqlite"
+    path.parent.mkdir(parents=True)
+    with sqlite3.connect(path) as database:
+        database.executescript(
+            "CREATE TABLE events(type TEXT,json TEXT); CREATE TABLE cursors(session TEXT); "
+            "CREATE TABLE records(json TEXT);"
+        )
+        database.execute("INSERT INTO events VALUES(?,?)", ("compaction/end", '{"data":{}}'))
+        database.execute("INSERT INTO records VALUES(?)", ('{"secret":"PRIVATE_RESEARCH"}',))
+    report = bridge.memory_status(tmp_path, project)
+    assert report["handoffs"] == 1
+    assert report["project_records"] == 1
+    assert "PRIVATE_RESEARCH" not in json.dumps(report)
+
+
+def test_overlay_has_full_answer_budget_and_no_embedded_key(tmp_path, monkeypatch):
+    monkeypatch.setenv("SEEKBRIDGE_API_KEY", "PRIVATE")
+    path = tmp_path / "overlay.yml"
+    bridge.harness_overlay(path, bridge.parser().parse_args([]), 900, tmp_path / "presets")
+    value = json.loads(path.read_text())
+    model = value[0]["config"]["providers"]["seekbridge"]["models"][0]
+    assert model["maxTokens"] == 32768
+    assert value[2]["config"]["includeShippedRoot"] is False
+    assert value[3] == {"id": "web-search-deepseek", "disabled": True}
+    assert value[4] == {"id": "web", "config": {"searchProvider": "deepbridge-website"}}
+    assert Path(value[5]["insert"][0]["name"]).parent.name == "website-search"
+    assert Path(value[5]["insert"][1]["name"]).parent.name == "target-browser"
+    assert "PRIVATE" not in path.read_text()
+
+
+def test_install_quotes_paths_and_preserves_unrelated_command(tmp_path, monkeypatch):
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    monkeypatch.setattr(bridge, "ROOT", tmp_path / "project with spaces")
+    bridge.install()
+    command = tmp_path / ".local/bin/deepbridge"
+    assert "'" in command.read_text() and '"$@"' in command.read_text()
+    command.write_text("unrelated program")
+    with pytest.raises(RuntimeError, match="unrelated"):
+        bridge.install()
+    assert command.read_text() == "unrelated program"
+
+
+def test_explicit_port_collision_does_not_stop_other_services():
+    with socket.socket() as occupied:
+        occupied.bind(("127.0.0.1", 0))
+        with pytest.raises(OSError):
+            bridge.choose_port(occupied.getsockname()[1])
+
+
+def test_status_metadata_above_16k_is_parsed_and_still_bounded():
+    from io import BytesIO
+
+    original = {"active_workers": 1, "diagnostics": "x" * 20000}
+    assert bridge.status_body(BytesIO(json.dumps(original).encode())) == original
+    with pytest.raises(ValueError, match="bounded"):
+        bridge.status_body(BytesIO(b"x" * (bridge.STATUS_BODY_LIMIT + 1)))
+
+
+def test_running_audit_does_not_delay_reopening_harness(monkeypatch):
+    def http(_port, path, **kwargs):
+        if path == "/health":
+            return 200, {"alive": True}
+        if path == "/ready":
+            return 503, {"ready": False, "error": None, "storage_ready": True}
+        if path == "/internal/stats":
+            return 200, {"active_workers": 1}
+        assert path == "/internal/preferences"
+        assert kwargs["body"] == {"deepthink_enabled": False}
+        return 200, {}
+
+    monkeypatch.setattr(bridge, "http_json", http)
+    monkeypatch.setattr(bridge, "windows_helper", lambda *_: pytest.fail("No restart while busy"))
+    monkeypatch.setattr(
+        bridge.time, "sleep", lambda *_: pytest.fail("Do not wait for the active audit")
+    )
+    bridge.ensure_gateway(bridge.parser().parse_args([]))
+
+
+async def test_preferences_require_auth_and_strict_boolean():
+    import httpx
+
+    from app.config import Settings
+    from app.main import create_app
+    from tests.fakes import fake_lifespan
+
+    settings = Settings(_env_file=None, local_api_key="PRIVATE", deepthink_enabled=True)
+    app = create_app(settings, fake_lifespan(settings))
+    async with app.router.lifespan_context(app):
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app), base_url="http://test"
+        ) as client:
+            assert (
+                await client.post("/internal/preferences", json={"deepthink_enabled": False})
+            ).status_code == 401
+            assert settings.deepthink_enabled
+            client.headers["Authorization"] = "Bearer PRIVATE"
+            for body in (
+                {"deepthink_enabled": "false"},
+                {"deepthink_enabled": False, "unknown": True},
+            ):
+                assert (await client.post("/internal/preferences", json=body)).status_code == 400
+                assert settings.deepthink_enabled
+            assert (
+                await client.post("/internal/preferences", json={"deepthink_enabled": False})
+            ).status_code == 200
+            assert not settings.deepthink_enabled

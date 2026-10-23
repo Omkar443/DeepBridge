@@ -1,0 +1,339 @@
+import asyncio
+import json
+from collections.abc import AsyncIterator
+from pathlib import Path
+from time import perf_counter
+
+import anyio
+from playwright.async_api import Page
+
+from app.browser.states import SubmissionState, WorkerState
+from app.config import Settings
+from app.deepseek import selectors
+from app.deepseek.adapter import DeepSeekUIAdapter
+from app.deepseek.challenges import CONTROL_PATTERNS
+from app.deepseek.delta import DeltaAccumulator
+from app.errors import CONTROL_BLOCKS, GatewayError
+from app.protocol.events import ReasoningDelta
+
+
+class BrowserWorker:
+    def __init__(
+        self, worker_id: str, page: Page, settings: Settings, on_failure=None, on_ready=None
+    ) -> None:
+        self.on_failure = on_failure
+        self.on_ready = on_ready
+        self.ready_listener_bound = False
+        self.id, self.page, self.settings = worker_id, page, settings
+        self.adapter = DeepSeekUIAdapter(page, settings)
+        self.state = WorkerState.STARTING
+        self.block_reason: str | None = None
+        self.ui_reload_attempted = False
+        self.submission = SubmissionState.PRE_SUBMIT
+        self.conversation_id: str | None = None
+        self.timings: dict[str, float | str] = {}
+        page.on("crash", self.page_failed)
+        page.on("close", self.page_failed)
+
+    def page_failed(self, *_args) -> None:
+        if self.state != WorkerState.BUSY:
+            if self.on_failure:
+                self.on_failure(self)
+            return
+        queue = self.adapter.observer.queue
+        if queue.full():
+            queue.get_nowait()
+        queue.put_nowait({"type": "error", "text": "", "error": "browser_unavailable"})
+
+    async def prewarm(self) -> None:
+        if self.on_ready and not self.ready_listener_bound:
+
+            async def ready(source, state):
+                if (
+                    isinstance(state, dict)
+                    and state.get("ready") is True
+                    and source["frame"] == self.page.main_frame
+                    and self.block_reason in CONTROL_BLOCKS | {"ui_not_ready"}
+                ):
+                    self.on_ready()
+
+            await self.page.expose_binding("gatewayPageReady", ready)
+            script = (Path(__file__).parents[1] / "deepseek/readiness.js").read_text(
+                encoding="utf-8"
+            )
+            config = {
+                "input": selectors.INPUT,
+                "auth": selectors.AUTH,
+                "challenge": selectors.CHALLENGE,
+                "alerts": selectors.ALERT,
+                "patterns": CONTROL_PATTERNS,
+            }
+            await self.page.add_init_script(script="(" + script + ")(" + json.dumps(config) + ")")
+            self.ready_listener_bound = True
+        await self.adapter.initialize()
+        self.state = WorkerState.READY
+
+    async def prepare(self, conversation_id: str | None, reuse: bool) -> None:
+        rejected = self.submission == SubmissionState.REJECTED
+        self.submission = SubmissionState.PRE_SUBMIT
+        self.timings = {}
+        try:
+            fresh = False
+            try:
+                await self.adapter.ensure_ready()
+            except GatewayError as exc:
+                if reuse or not (
+                    exc.kind == "chat_exhausted" or (rejected and exc.kind == "rate_limited")
+                ):
+                    raise
+                # A later request has already waited through the shared cooldown.
+                # Clearing the old rejected chat is normal navigation, never an
+                # automatic retry of its prompt.
+                await self.adapter.create_new_chat()
+                fresh = True
+            await self.adapter.ensure_idle()
+            if not reuse and not fresh:
+                await self.adapter.create_new_chat()
+            await self.adapter.configure_thinking()
+            await self.adapter.configure_search(False)
+        except GatewayError as exc:
+            # Set before scheduler release can wake the recovery task.
+            if exc.kind in CONTROL_BLOCKS | {"ui_not_ready"}:
+                self.block_reason = exc.kind
+            raise
+        self.conversation_id = conversation_id
+
+    async def generate(
+        self,
+        prompt: str,
+        *,
+        deadline: float | None = None,
+        json_envelope: bool = False,
+        buffer_content: bool = False,
+        search_enabled: bool = False,
+        resend_rejected: bool = False,
+        before_submit=None,
+    ) -> AsyncIterator[str | ReasoningDelta]:
+        acc = DeltaAccumulator()
+        reasoning_acc = DeltaAccumulator()
+        reasoning_conflicted = False
+        revisions = (0, 0)
+        self.adapter.submission_stage = "not_started"
+        if not resend_rejected:
+            self.submission = SubmissionState.PRE_SUBMIT
+        started = perf_counter()
+        self.timings["prompt_chars"] = len(prompt)
+        self.timings["prompt_bytes"] = len(prompt.encode("utf-8"))
+
+        async def fill_before_send(value):
+            try:
+                await self.adapter.fill_prompt(value)
+            except GatewayError as exc:
+                # A fill failure precedes observer installation and Send. One
+                # same-page reload is safe here; submitted requests never enter
+                # this recovery path. Reuse is reverified by before_submit below.
+                if (
+                    exc.kind
+                    not in {
+                        "prompt_fill_timeout",
+                        "prompt_input_mismatch",
+                        "prompt_input_unavailable",
+                    }
+                    or self.submission != SubmissionState.PRE_SUBMIT
+                    or self.page.is_closed()
+                    or self.timings.get("prompt_entry_recovery")
+                    or (deadline is not None and deadline - perf_counter() < 1)
+                ):
+                    raise
+                self.timings["prompt_entry_recovery"] = "reload_before_send"
+                response = await self.page.reload(wait_until="domcontentloaded")
+                if response is not None and response.status >= 400:
+                    raise exc
+                await self.adapter.ensure_ready()
+                await self.adapter.configure_thinking()
+                await self.adapter.configure_search(search_enabled)
+                await self.adapter.fill_prompt(value)
+
+        try:
+            # Fill before observing: large input events must not trigger response
+            # discovery scans. Install before send so fast replies cannot race it.
+            budget = (
+                max(0, deadline - perf_counter())
+                if deadline is not None
+                else self.settings.prompt_fill_timeout_seconds
+                + 2 * self.settings.page_ready_timeout_seconds
+            )
+            try:
+                async with asyncio.timeout(budget):
+                    if resend_rejected:
+                        if self.submission != SubmissionState.REJECTED:
+                            raise GatewayError(
+                                "resend_unavailable", "No confirmed rejected prompt to edit.", 502
+                            )
+                        await self.adapter.prepare_rejected_resend(prompt)
+                    else:
+                        await fill_before_send(prompt)
+                    await self.adapter.observer.start(
+                        json_envelope=json_envelope,
+                        buffer_content=buffer_content
+                        or (json_envelope and not self.settings.harness_stream_final_content),
+                        submitted_prompt=prompt,
+                        **({"replace_rejected": True} if resend_rejected else {}),
+                    )
+                    if before_submit is not None:
+                        replacement = await before_submit()
+                        if replacement is not None:
+                            # The browser transcript changed before Send. The
+                            # service requires full context; reconstruct once
+                            # with the full authoritative request, never replay
+                            # an uncertain submission or previously executed tools.
+                            prompt = replacement
+                            self.timings["prompt_chars"] = len(prompt)
+                            self.timings["prompt_bytes"] = len(prompt.encode("utf-8"))
+                            await fill_before_send(prompt)
+                            await self.adapter.observer.start(
+                                json_envelope=json_envelope,
+                                buffer_content=buffer_content
+                                or (
+                                    json_envelope and not self.settings.harness_stream_final_content
+                                ),
+                                submitted_prompt=prompt,
+                            )
+                            if await before_submit() is not None:
+                                raise GatewayError(
+                                    "browser_context_changed",
+                                    "Browser context could not be stabilized before Send.",
+                                    409,
+                                )
+                    await self.adapter.ensure_idle()
+                    self.submission = SubmissionState.SUBMITTED
+                    if resend_rejected:
+                        await self.adapter.resend_prompt(prompt)
+                    else:
+                        await self.adapter.send_prompt()
+            except TimeoutError:
+                raise GatewayError("request_timeout", "Prompt submission timed out.", 504) from None
+            submitted = perf_counter()
+            try:
+                async with asyncio.timeout(2):
+                    self.timings["submission_ui"] = await self.adapter.submission_metadata()
+            except Exception:
+                pass
+            self.timings["submit_ms"] = (submitted - started) * 1000
+            generation_deadline = min(
+                submitted + self.settings.generation_timeout_seconds,
+                deadline if deadline is not None else float("inf"),
+            )
+            first_deadline = submitted + self.settings.first_content_timeout_seconds
+            first = True
+            idle_deadline = submitted + self.settings.generation_idle_timeout_seconds
+            while True:
+                remaining = (
+                    min(generation_deadline, first_deadline if first else idle_deadline)
+                    - perf_counter()
+                )
+                try:
+                    if remaining <= 0:
+                        raise TimeoutError
+                    event = await asyncio.wait_for(self.adapter.observer.queue.get(), remaining)
+                except TimeoutError:
+                    kind = "generation_timeout"
+                    if first and first_deadline < generation_deadline:
+                        kind = "first_content_timeout"
+                    elif not first and idle_deadline < generation_deadline:
+                        kind = "generation_idle_timeout"
+                    raise GatewayError(
+                        kind, "DeepSeek generation exceeded its timeout.", 504
+                    ) from None
+                if event["type"] == "error":
+                    kind = event["error"]
+                    if kind in {"message_frequency_rejected", "chat_exhausted"}:
+                        if event.get("rejected") and self.submission == SubmissionState.SUBMITTED:
+                            self.submission = SubmissionState.REJECTED
+                            self.conversation_id = None
+                        elif kind == "message_frequency_rejected":
+                            kind = "rate_limited"
+                    raise GatewayError(
+                        kind,
+                        "DeepSeek rejected the message as too frequent. "
+                        "Wait before another request."
+                        if kind == "message_frequency_rejected"
+                        else "DeepSeek requires manual interaction or the browser is unavailable.",
+                        401
+                        if kind == "authentication_required"
+                        else (
+                            502
+                            if kind == "response_too_large"
+                            else (
+                                429
+                                if kind.endswith("limited") or kind == "message_frequency_rejected"
+                                else 503
+                            )
+                        ),
+                    )
+                current_revisions = (
+                    event.get("content_revision", 0),
+                    event.get("reasoning_revision", 0),
+                )
+                progressed = current_revisions != revisions
+                if current_revisions[0] != revisions[0]:
+                    self.timings.setdefault("ttfc_ms", (perf_counter() - submitted) * 1000)
+                revisions = current_revisions
+                reasoning = ""
+                try:
+                    reasoning = reasoning_acc.update(event.get("reasoning", ""))
+                    if reasoning_conflicted and reasoning:
+                        self.timings["reasoning_recovered"] = 1
+                        reasoning_conflicted = False
+                except GatewayError as exc:
+                    if exc.kind != "response_rewritten":
+                        raise
+                    # SSE cannot retract thinking. Suppress conflicting snapshots,
+                    # but resume if a later render recovers the exact emitted prefix.
+                    # Final answer capture continues throughout.
+                    reasoning_conflicted = True
+                    self.timings["reasoning_rewritten"] = 1
+                delta = acc.update(event["text"], final=event["type"] == "done")
+                if reasoning or delta or progressed:
+                    first = False
+                    idle_deadline = perf_counter() + self.settings.generation_idle_timeout_seconds
+                    self.submission = SubmissionState.STREAMING
+                if reasoning:
+                    self.timings.setdefault("ttfr_ms", (perf_counter() - submitted) * 1000)
+                    yield ReasoningDelta(reasoning)
+                if delta:
+                    self.timings.setdefault("ttfc_ms", (perf_counter() - submitted) * 1000)
+                    yield delta
+                if event["type"] == "done":
+                    self.submission = SubmissionState.COMPLETED
+                    self.timings["generation_ms"] = (perf_counter() - submitted) * 1000
+                    break
+        except GatewayError as exc:
+            if exc.kind.endswith("timeout"):
+                try:
+                    async with asyncio.timeout(2):
+                        self.timings["observer_at_failure"] = await self.page.evaluate(
+                            "window.__gatewayObserver?.status?.() || null"
+                        )
+                except Exception:
+                    pass
+            if exc.kind in CONTROL_BLOCKS:
+                self.block_reason = exc.kind
+            raise
+        finally:
+            self.timings["submission_stage"] = self.adapter.submission_stage
+            with anyio.CancelScope(shield=True):
+                try:
+                    async with asyncio.timeout(self.settings.shutdown_timeout_seconds):
+                        await self.adapter.observer.close()
+                except Exception:
+                    self.state = WorkerState.RECOVERING
+
+    async def abort(self) -> None:
+        try:
+            await self.adapter.stop_generation()
+        finally:
+            # Quarantine immediately; manager opens a replacement before closing this tab.
+            # Closing the last headed tab here would unnecessarily terminate Chromium.
+            self.conversation_id = None
+            self.state = WorkerState.RECOVERING

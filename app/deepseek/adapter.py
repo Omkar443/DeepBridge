@@ -1,0 +1,619 @@
+import asyncio
+import re
+from pathlib import Path
+from time import perf_counter
+from urllib.parse import urlsplit
+
+from playwright.async_api import Locator, Page
+from playwright.async_api import TimeoutError as PlaywrightTimeoutError
+
+from app.config import Settings
+from app.conversations.hybrid import owned_chat_url
+from app.deepseek import selectors
+from app.deepseek.challenges import check_controls
+from app.deepseek.observer import ResponseObserver
+from app.errors import GatewayError, control_error
+
+TRANSCRIPT_SCRIPT = Path(__file__).with_name("transcript.js").read_text(encoding="utf-8")
+
+
+class DeepSeekUIAdapter:
+    def __init__(self, page: Page, settings: Settings) -> None:
+        self.page, self.settings = page, settings
+        self.observer = ResponseObserver(page, settings)
+        self.submission_stage = "not_started"
+        self.resend_button: Locator | None = None
+        self.resend_editor: Locator | None = None
+        self._previous_signature: str | None = None
+        self._signature_at = 0.0
+        self._signature_url = ""
+
+    async def message_action(self, scope: Locator, names: str) -> Locator | None:
+        """Use accessible labels or the website's visible native hover tooltip."""
+        pattern = re.compile(names, re.I)
+        named = scope.get_by_role("button", name=pattern).filter(visible=True)
+        if await named.count():
+            return named.first
+        buttons = scope.locator('button, [role="button"]').filter(visible=True)
+        for button in await buttons.all():
+            for attribute in ("title", "aria-label"):
+                if pattern.fullmatch((await button.get_attribute(attribute) or "").strip()):
+                    return button
+            await button.hover(timeout=2000)
+            tooltip = (
+                self.page.locator('.ds-tooltip, [role="tooltip"]')
+                .filter(has_text=pattern)
+                .filter(visible=True)
+            )
+            try:
+                await tooltip.first.wait_for(timeout=600)
+                if pattern.fullmatch((await tooltip.first.inner_text()).strip()):
+                    return button
+            except PlaywrightTimeoutError:
+                pass
+        return None
+
+    async def rejected_message(self, prompt: str) -> Locator:
+        # Exact text matching normalizes display whitespace only. Never rewrite
+        # the original prompt or select an arbitrary page-level retry button.
+        original = self.page.get_by_text(prompt, exact=True).filter(visible=True).last
+        if not await original.count():
+            raise GatewayError(
+                "resend_unavailable", "The original rejected prompt is no longer visible.", 502
+            )
+        message = original.locator(
+            "xpath=ancestor-or-self::*["
+            "contains(concat(' ',normalize-space(@class),' '),' ds-message ') "
+            "or @data-role='user' or @data-message-author-role='user'][1]"
+        )
+        if not await message.count():
+            raise GatewayError(
+                "resend_unavailable",
+                "The rejected prompt's native message controls cannot be identified.",
+                502,
+            )
+        return message
+
+    async def prepare_rejected_resend(self, prompt: str) -> None:
+        self.submission_stage = "resend_prepare"
+        self.resend_button = self.resend_editor = None
+        try:
+            await check_controls(self.page)
+        except GatewayError as exc:
+            if exc.kind != "rate_limited":
+                raise
+        generating = (
+            self.page.locator(selectors.GENERATING)
+            .or_(self.page.get_by_role("button", name=re.compile(selectors.STOP_NAME, re.I)))
+            .filter(visible=True)
+        )
+        if await generating.count():
+            raise GatewayError(
+                "resend_unavailable", "Generation is already running; no prompt was resent.", 502
+            )
+        message = await self.rejected_message(prompt)
+        original = await message.element_handle()
+        frequency = re.compile(r"^Messages too frequent\.?\s*Try again later\.?$", re.I)
+        answers = self.page.locator(self.settings.assistant_selector or selectors.ASSISTANT)
+        for answer in await answers.filter(visible=True).all():
+            if not await answer.evaluate(
+                "(el, user) => !!(user.compareDocumentPosition(el) & "
+                "Node.DOCUMENT_POSITION_FOLLOWING)",
+                original,
+            ):
+                continue
+            text = (await answer.inner_text()).strip()
+            if text and not frequency.fullmatch(text):
+                raise GatewayError(
+                    "resend_unavailable",
+                    "An answer appeared after rejection; no prompt was resent.",
+                    502,
+                )
+        thoughts = self.page.locator(self.settings.reasoning_selector or selectors.REASONING)
+        for thought in await thoughts.filter(visible=True).all():
+            if not await thought.evaluate(
+                "(el, user) => !!(user.compareDocumentPosition(el) & "
+                "Node.DOCUMENT_POSITION_FOLLOWING)",
+                original,
+            ):
+                continue
+            if (await thought.inner_text()).strip():
+                raise GatewayError(
+                    "resend_unavailable",
+                    "Thinking appeared after rejection; no prompt was resent.",
+                    502,
+                )
+        warning = (
+            self.page.get_by_text(
+                re.compile(r"^Messages too frequent\.?\s*Try again later\.?$", re.I)
+            )
+            .filter(visible=True)
+            .last
+        )
+        if await warning.count():
+            error_message = warning.locator(
+                "xpath=ancestor-or-self::*["
+                "contains(concat(' ',normalize-space(@class),' '),' ds-message ') "
+                "or @data-role='submission-error' or @role='alert'][1]"
+            )
+            if await error_message.count():
+                retry = await self.message_action(
+                    error_message, r"^(Retry|Try again|Regenerate|重试|重新生成)$"
+                )
+                if retry is not None:
+                    self.resend_button = retry
+                    return
+        await message.hover()
+        edit = await self.message_action(message, r"^(Edit|Edit message|编辑)$")
+        if edit is None:
+            raise GatewayError(
+                "resend_unavailable",
+                "Native Retry/Edit controls are unavailable; no prompt was resent.",
+                502,
+            )
+        await edit.click()
+        for editor in await self.page.locator(selectors.INPUT).filter(visible=True).all():
+            value = await editor.evaluate("el => el.value ?? el.textContent ?? ''")
+            if value == prompt:
+                scope = editor.locator(
+                    "xpath=ancestor::*["
+                    "contains(concat(' ',normalize-space(@class),' '),' ds-message ') "
+                    "or @data-role='user'][1]"
+                )
+                if await scope.count():
+                    self.resend_editor = editor
+                    self.resend_button = await self.message_action(
+                        scope, r"^(Send|Save & Send|Save and Send|发送|保存并发送)$"
+                    )
+                    break
+        if self.resend_button is None:
+            raise GatewayError(
+                "resend_unavailable",
+                "Unchanged edit text and its Send control could not be verified.",
+                502,
+            )
+
+    async def resend_prompt(self, prompt: str) -> None:
+        if self.resend_button is None:
+            raise GatewayError(
+                "resend_unavailable", "No verified resend control is available.", 502
+            )
+        if self.resend_editor is not None:
+            value = await self.resend_editor.evaluate("el => el.value ?? el.textContent ?? ''")
+            if value != prompt:
+                raise GatewayError(
+                    "resend_unavailable", "Edited text changed; no prompt was resent.", 502
+                )
+        else:
+            await self.rejected_message(prompt)
+        self.submission_stage = "resend"
+        await self.resend_button.click(timeout=self.settings.page_ready_timeout_seconds * 1000)
+        self.submission_stage = "submitted"
+
+    async def initialize(self) -> None:
+        await self.observer.bind()
+        response = await self.page.goto(self.settings.deepseek_url, wait_until="domcontentloaded")
+        if response is not None:
+            if response.status == 403:
+                raise control_error("upstream_access_denied")
+            if response.status == 429:
+                raise control_error("rate_limited")
+            if response.status >= 500:
+                raise control_error("upstream_unavailable")
+        await self.ensure_ready()
+
+    async def input(self) -> Locator:
+        return self.page.locator(selectors.INPUT).filter(visible=True).first
+
+    async def message_input_limits(self):
+        editor = await self.input()
+        native = await editor.get_attribute("maxlength")
+        # HTML maxlength counts UTF-16 units. Halving is conservative for astral
+        # Unicode without ever clipping data to fit the composer.
+        native = int(native) if native and native.isdecimal() else 0
+        return (
+            min(self.settings.ui_message_max_chars, max(1, native // 2))
+            if native
+            else self.settings.ui_message_max_chars,
+            self.settings.ui_message_max_bytes,
+        )
+
+    async def transfer_receipt(self, prompt, receipt):
+        """Verify the exact last visible native user/assistant pair, no private API."""
+        prompt = prompt.replace("\r\n", "\n").replace("\r", "\n")
+        result = await self.page.evaluate(
+            """([assistant, prompt, receipt]) => {
+              const clean = el => {
+                const copy=el.cloneNode(true);
+                copy.querySelectorAll('button,[role="button"],svg,textarea,.ds-tooltip,' +
+                  '[role="tooltip"],[data-role="reasoning"],[data-message-part="reasoning"],.ds-think-content')
+                  .forEach(node=>node.remove());
+                return (copy.textContent || '').trim();
+              };
+              const visible=el=>!!el.getClientRects().length;
+              const answers=[...document.querySelectorAll(assistant)]
+                .filter(el=>!el.parentElement?.closest(assistant) && visible(el));
+              const users=[...document.querySelectorAll(
+                '[data-message-author-role="user"],[data-role="user"],.ds-user-message,.ds-message')]
+                .filter(el=>visible(el) && !el.matches(assistant) && !el.querySelector(assistant));
+              const user=users.at(-1), answer=answers.at(-1);
+              return !!user && !!answer && clean(user)===prompt.trim() &&
+                clean(answer)===receipt &&
+                !!(user.compareDocumentPosition(answer)&Node.DOCUMENT_POSITION_FOLLOWING);
+            }""",
+            [self.settings.assistant_selector or selectors.ASSISTANT, prompt, receipt],
+        )
+        return result is True
+
+    async def ensure_ready(self) -> None:
+        await check_controls(self.page, wait_ms=self.settings.page_ready_timeout_seconds * 1000)
+
+    async def conversation_signature(self, *, previous: bool = False) -> str | None:
+        """Hash public transcript DOM, excluding controls and transient tooltips.
+
+        Unknown UI layouts disable incremental reuse. No page text is persisted or logged.
+        Reloads/edits/manual extra turns must match before an incremental send.
+        """
+        from app.conversations.hybrid import digest
+
+        # Compute both hashes from one full scan. The immediate post-generation
+        # prefix check must compare that same snapshot, not rescan changing UI.
+        if (
+            previous
+            and self._signature_url == self.page.url
+            and perf_counter() - self._signature_at < 1
+        ):
+            return self._previous_signature
+        try:
+            snapshot = await self.page.evaluate(
+                TRANSCRIPT_SCRIPT, [self.settings.assistant_selector or selectors.ASSISTANT]
+            )
+        except BaseException:
+            try:
+                await self.page.evaluate("window.__gatewayTranscriptAbort = true")
+            except Exception:
+                pass
+            raise
+        self._signature_at, self._signature_url = perf_counter(), self.page.url
+        self._previous_signature = (
+            digest({"text": snapshot["text"][:-2]})
+            if snapshot and len(snapshot["text"]) >= 4
+            else None
+        )
+        return self._previous_signature if previous else digest(snapshot) if snapshot else None
+
+    async def conversation_metadata(self) -> dict:
+        """Public layout counts only, for diagnosing disabled reuse without text."""
+        return await self.page.evaluate(
+            """assistant => ({
+              assistant_count: [...document.querySelectorAll(assistant)]
+                .filter(el => !el.parentElement?.closest(assistant)).length,
+              generic_message_count: document.querySelectorAll('.ds-message').length,
+              explicit_user_count: document.querySelectorAll(
+                '[data-message-author-role="user"], [data-role="user"], .ds-user-message').length,
+              transcript_scan: window.__gatewayTranscriptScan || null,
+              generic_shapes: [...document.querySelectorAll('.ds-message')].slice(-12).map(el => ({
+                assistant: el.matches(assistant) || !!el.querySelector(assistant),
+                reasoning: !!el.querySelector('.ds-think-content,[data-role="reasoning"]'),
+                markdown: el.querySelectorAll('.ds-markdown').length,
+                classes: [...el.classList],
+                ancestors: [el.parentElement,el.parentElement?.parentElement]
+                  .map(p => p ? [...p.classList] : [])
+              })),
+              assistant_shapes: [...document.querySelectorAll(assistant)]
+                .filter(el => !el.parentElement?.closest(assistant)).slice(-12).map(el => ({
+                  classes: [...el.classList],
+                  ancestors: [el.parentElement,el.parentElement?.parentElement]
+                    .map(p => p ? [...p.classList] : [])
+                }))
+            })""",
+            self.settings.assistant_selector or selectors.ASSISTANT,
+        )
+
+    async def restore_conversation(self, url: str, signature: str) -> bool:
+        if not await self.restore_chat(url):
+            return False
+        return (
+            await self.conversation_signature() == signature
+            or await self.conversation_signature() == signature
+        )
+
+    async def restore_chat(self, url: str) -> bool:
+        """Restore an owned chat without requiring a complete virtualized transcript.
+
+        Callers must send the full authoritative request when the signature is
+        unavailable or changed. Never move away from active manual generation.
+        """
+        if not owned_chat_url(url):
+            return False
+        try:
+            await self.ensure_ready()
+        except GatewayError as exc:
+            if exc.kind != "chat_exhausted":
+                raise
+            if self.page.url == url:
+                return False
+        await self.ensure_idle()
+        if self.page.url != url:
+            response = await self.page.goto(url, wait_until="domcontentloaded")
+            if response is not None and response.status >= 400:
+                if response.status in {404, 410}:
+                    # A deleted native conversation can have no composer. Return
+                    # to the ordinary home UI before the caller prepares a new one.
+                    await self.page.goto(
+                        "https://chat.deepseek.com/", wait_until="domcontentloaded"
+                    )
+                    await self.ensure_ready()
+                return False
+            try:
+                await self.ensure_ready()
+            except GatewayError as exc:
+                if exc.kind != "chat_exhausted":
+                    raise
+                return False
+        return self.page.url == url
+
+    async def refresh_conversation(self, url: str) -> bool:
+        """Reload the same native chat to remount virtualized history."""
+        parsed = urlsplit(url)
+        if (
+            parsed.scheme != "https"
+            or parsed.netloc != "chat.deepseek.com"
+            or parsed.path == "/"
+            or parsed.query
+            or parsed.fragment
+            or self.page.url != url
+        ):
+            return False
+        await self.ensure_idle()
+        response = await self.page.reload(wait_until="domcontentloaded")
+        if response is not None and response.status >= 400:
+            return False
+        await self.ensure_ready()
+        return self.page.url == url
+
+    async def ensure_idle(self) -> None:
+        active = (
+            self.page.locator(selectors.GENERATING)
+            .or_(self.page.get_by_role("button", name=re.compile(selectors.STOP_NAME, re.I)))
+            .filter(visible=True)
+        )
+        if await active.count():
+            # A manual/in-flight generation must never be silently interrupted.
+            raise GatewayError("browser_busy", "The browser is already generating a response.", 409)
+
+    def button(self, css: str, name: str) -> Locator:
+        return (
+            (
+                self.page.locator(css)
+                if css
+                else self.page.get_by_role("button", name=re.compile(name, re.I))
+            )
+            .filter(visible=True)
+            .first
+        )
+
+    async def create_new_chat(self) -> None:
+        await self.ensure_idle()
+        control = self.button(self.settings.new_chat_selector, selectors.NEW_CHAT_NAME)
+        if not self.settings.new_chat_selector:
+            pattern = re.compile(selectors.NEW_CHAT_NAME, re.I)
+            control = (
+                control.or_(self.page.get_by_role("link", name=pattern))
+                .or_(self.page.get_by_text(pattern, exact=True))
+                .filter(visible=True)
+                .first
+            )
+        await control.click()
+        # A blank textbox alone does not prove old context was removed.
+        await check_controls(
+            self.page,
+            wait_ms=self.settings.page_ready_timeout_seconds * 1000,
+            assistant=self.settings.assistant_selector or selectors.ASSISTANT,
+        )
+
+    async def fill_prompt(self, prompt: str) -> None:
+        self.submission_stage = "fill"
+        editor = await self.input()
+        expected = prompt.replace("\r\n", "\n").replace("\r", "\n")
+        timeout_ms = self.settings.prompt_fill_timeout_seconds * 1000
+        try:
+            async with asyncio.timeout(self.settings.prompt_fill_timeout_seconds):
+                await editor.wait_for(state="visible", timeout=timeout_ms)
+                is_textarea = await editor.evaluate("el => el.tagName === 'TEXTAREA'")
+                if is_textarea and len(prompt) >= 65536:
+                    # Enter the complete value through the public textarea and its
+                    # normal input event. Avoid Chromium's large keyboard-insertion
+                    # path; no website state, private API or text clipping is used.
+                    await self.page.wait_for_function(
+                        "el => el.isConnected && !el.disabled && !el.readOnly",
+                        arg=await editor.element_handle(),
+                        timeout=timeout_ms,
+                    )
+                    accepted = await editor.evaluate(
+                        """(el, value) => {
+                          if (!el.isConnected || el.disabled || el.readOnly) return false;
+                          const setter = Object.getOwnPropertyDescriptor(
+                            HTMLTextAreaElement.prototype, 'value').set;
+                          el.focus({preventScroll:true});
+                          setter.call(el, value);
+                          el.dispatchEvent(new InputEvent('input', {
+                            bubbles:true, inputType:'insertFromPaste', data:null
+                          }));
+                          return true;
+                        }""",
+                        prompt,
+                        timeout=timeout_ms,
+                    )
+                    if not accepted:
+                        raise GatewayError(
+                            "prompt_input_unavailable", "The prompt editor is unavailable.", 503
+                        )
+                else:
+                    await editor.fill(prompt, timeout=timeout_ms)
+                # Controlled editors may replace their node or rewrite the value
+                # after an input event. Never send a clipped or altered prompt.
+                await asyncio.sleep(0.05)
+                current = await (await self.input()).evaluate(
+                    "el => el.value ?? el.textContent ?? ''", timeout=timeout_ms
+                )
+                if current != expected:
+                    if len(current) >= 1024 and expected.startswith(current):
+                        error = GatewayError(
+                            "prompt_message_too_large",
+                            "The editor retained only a strict prefix; nothing was sent. "
+                            "Use smaller context parts.",
+                            413,
+                        )
+                        error.accepted_chars = len(current)
+                        error.accepted_bytes = len(current.encode("utf-8"))
+                        raise error
+                    raise GatewayError(
+                        "prompt_input_mismatch",
+                        "The browser did not retain the complete prompt; nothing was sent.",
+                        502,
+                    )
+        except (PlaywrightTimeoutError, TimeoutError):
+            raise GatewayError(
+                "prompt_fill_timeout", "The browser could not enter the prompt in time.", 504
+            ) from None
+        self.submission_stage = "filled"
+
+    async def composer_send(self) -> Locator | None:
+        # Long chats add circular scroll/navigation controls above the composer.
+        # Never treat the first page-wide idle circle as the Send arrow.
+        editor = await self.input()
+        ancestors = await editor.locator("xpath=ancestor::*").all()
+        for scope in reversed(ancestors):
+            controls = scope.locator(selectors.SEND).filter(visible=True)
+            count = await controls.count()
+            if count == 1:
+                return controls.first
+            if count > 1:
+                return None  # Ambiguous; ordinary Enter on the exact input is safer.
+        return None
+
+    async def send_prompt(self) -> None:
+        send = self.button(self.settings.send_selector, selectors.SEND_NAME)
+        self.submission_stage = "send"
+        if not self.settings.send_selector:
+            if not await send.count():
+                send = await self.composer_send()
+        try:
+            if send is not None and await send.count():
+                await send.click()
+            else:
+                await (await self.input()).press("Enter")
+        except PlaywrightTimeoutError:
+            raise GatewayError(
+                "prompt_submission_timeout",
+                "Prompt submission timed out; its outcome is uncertain and was not retried.",
+                504,
+            ) from None
+        self.submission_stage = "submitted"
+
+    async def submission_metadata(self) -> dict:
+        return await self.page.evaluate(
+            """([input, assistant, reasoning]) => ({
+              input_lengths: [...document.querySelectorAll(input)]
+                .filter(el => el.getClientRects().length)
+                .map(el => (el.value ?? el.textContent ?? '').length),
+              assistant_count: document.querySelectorAll(assistant).length,
+              reasoning_count: document.querySelectorAll(reasoning).length,
+              message_count: document.querySelectorAll('.ds-message').length
+            })""",
+            [
+                selectors.INPUT,
+                self.settings.assistant_selector or selectors.ASSISTANT,
+                self.settings.reasoning_selector or selectors.REASONING,
+            ],
+        )
+
+    async def submit_prompt(self, prompt: str) -> None:
+        await self.fill_prompt(prompt)
+        await self.send_prompt()
+
+    async def configure_thinking(self, enabled: bool | None = None) -> None:
+        control = self.page.locator(self.settings.deepthink_selector or selectors.DEEPTHINK)
+        if not self.settings.deepthink_selector:
+            control = control.filter(has_text=re.compile(selectors.DEEPTHINK_NAME, re.I))
+        control = control.filter(visible=True).first
+        # Some UI variants do not offer thinking. Ordinary answers still work;
+        # reasoning is emitted only when its actual content appears.
+        if not await control.count():
+            return
+        desired = (
+            "true" if (self.settings.deepthink_enabled if enabled is None else enabled) else "false"
+        )
+        if await control.get_attribute("aria-pressed") != desired:
+            await control.click()
+            await self.page.wait_for_function(
+                "([el, state]) => el.getAttribute('aria-pressed') === state",
+                arg=[await control.element_handle(), desired],
+                timeout=self.settings.page_ready_timeout_seconds * 1000,
+            )
+
+    async def stop_generation(self) -> None:
+        stop = self.button(self.settings.stop_selector, selectors.STOP_NAME)
+        if not self.settings.stop_selector:
+            stop = stop.or_(self.page.locator(selectors.STOP)).filter(visible=True).first
+        if await stop.count():
+            await stop.click(timeout=2000)
+
+    async def configure_search(self, enabled: bool) -> None:
+        control = self.page.locator(self.settings.search_selector or selectors.SEARCH)
+        if not self.settings.search_selector:
+            control = control.filter(has_text=re.compile(selectors.SEARCH_NAME, re.I))
+        control = control.filter(visible=True).first
+        if not await control.count():
+            if enabled:
+                raise GatewayError(
+                    "website_search_unavailable", "The website Search toggle is unavailable.", 503
+                )
+            return
+        desired = "true" if enabled else "false"
+        if await control.get_attribute("aria-pressed") != desired:
+            await control.click()
+            await self.page.wait_for_function(
+                "([el, state]) => el.getAttribute('aria-pressed') === state",
+                arg=[await control.element_handle(), desired],
+                timeout=self.settings.page_ready_timeout_seconds * 1000,
+            )
+
+    async def search_sources(self) -> list[dict]:
+        # Public DOM only. Do not accept URLs invented in model prose/JSON as
+        # search evidence. The script also opens the website's native sources UI.
+        from pathlib import Path
+
+        script = (Path(__file__).with_name("search_sources.js")).read_text(encoding="utf-8")
+        try:
+            sources = await self.page.evaluate(
+                script,
+                {
+                    "assistant": self.settings.assistant_selector or selectors.ASSISTANT,
+                    "override": self.settings.search_sources_selector,
+                },
+            )
+        finally:
+            await self.page.keyboard.press("Escape")
+        if not sources:
+            raise GatewayError(
+                "website_search_sources_missing",
+                "Website search finished without observable native source links. "
+                "No search evidence was fabricated.",
+                502,
+            )
+        return sources
+
+    async def search_ui(self) -> dict:
+        from app.deepseek.search_ui import SCRIPT
+
+        return await self.page.evaluate(
+            SCRIPT, self.settings.assistant_selector or selectors.ASSISTANT
+        )
+
+    async def detect_authentication_state(self) -> None:
+        await self.ensure_ready()
+
+    async def detect_service_challenge(self) -> None:
+        await check_controls(self.page)

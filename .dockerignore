@@ -1,0 +1,12 @@
+.venv*
+.env
+.data
+.debug
+.tmp
+.git
+__pycache__
+.pytest_cache
+.ruff_cache
+*.zip
+seekbridge.dsh.yml
+*.egg-info
