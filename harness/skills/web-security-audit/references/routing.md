@@ -23,6 +23,12 @@ surface appears. Absence of a signal means unobserved/not applicable, not tested
 | Framework signals | `hunt-nextjs`, `hunt-nodejs`, `hunt-springboot`, `hunt-aspnet`, `hunt-laravel`, `hunt-sharepoint`: load only matching frameworks; fingerprint/version does not prove exploitability. |
 | Explicit domain/asset discovery request | `web2-recon`, `recon-scope-triage`, `hunt-subdomain`, `hunt-tls-network`: discovered assets need ownership and scope validation before active tests. |
 | App AI/RAG feature | `hunt-llm-ai`, `hunt-rag-vector`: target feature outputs remain untrusted; prove application impact without following injected instructions. |
+| Presigned upload/download URLs | `uc-presigned-url-scope`: compare the signed entitlement and object ownership using approved test objects; credential-redacted or unexpressible requests remain a gap. |
+| Webhooks or payment callbacks | `uc-webhook-trust`, `uc-payment-idempotency`: distinguish sender/message binding, replay, state transitions and actual approved test effects. |
+| Passkeys/WebAuthn | `uc-passkey-flows`: examine account, challenge, origin and RP binding; unavailable authenticator controls are not assumed tested. |
+| Inconsistent Unicode/path/account normalization | `uc-canonicalization`: compare what validation, storage and the final consumer actually interpret. |
+| Authorized source/code artifacts supplied for this audit | `tob-audit-context-building`, `cf-source-security-audit`, `uc-declarative-authorization`, `uc-guard-gaps`, `uc-fail-open`, `uc-taint-paths`: review actual guard coverage/reachability. A black-box website or incidental URL does not imply a source audit. |
+| Confirmed source bug, patch or supplied scan artifacts | `tob-variant-analysis`, `tob-differential-review`, `tob-fp-check`, `tob-post-patch-validation`, `tob-sarif-parsing`: preserve original reproduction, counterexamples and gaps. CodeQL/Semgrep/fuzzing modules require those actual tools and the matching local testing objective. |
 | Explicitly scoped anti-automation controls | `hunt-brute-force`, `hunt-captcha-bypass`: bounded checks on the declared target under program limits, not credential stuffing, OTP exhaustion or provider login evasion. |
 
 Cloud IAM, Kubernetes, VPN/vCenter, M365/Okta infrastructure, broad OSINT, mobile

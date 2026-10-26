@@ -1,4 +1,4 @@
-# Install and reinstall DeepBridge 0.5.1
+# Install and reinstall DeepBridge 0.5.2
 
 DeepBridge runs the browser/gateway on Windows and Harness inside WSL2. This
 repository contains the program, tests and templates. It excludes your login,

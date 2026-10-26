@@ -1,5 +1,32 @@
 # Validation status — 2026-10-26
 
+## 0.5.2 — Additional reviewed skill sources and checkout removal
+
+- Added 22 curated guides: 12 from Trail of Bits, nine from UnboundCompute and
+  one from Cloudflare. Total: 109 skills, including 105 imported modules and the
+  four Harness web guides. Source selections, commit pins and license notices
+  are retained; importing guides does not install scanners, sandboxes or plugins.
+- All 109 passed skill-creator and installed Harness parser validation. Native
+  discovery resolved every imported name, loaded ten representative guides and
+  passed watcher/body-refresh checks. All 53 focused importer/CLI/launcher tests,
+  62 JavaScript cases, lint/format and dependency checks passed.
+- Verified original source bytes, resources, licenses and retained reports, then
+  deleted the three new checkouts and the supplied Claude-BugHunter checkout.
+  The resulting library still passed validation. An actual installed-Harness
+  offline eight-request loop then loaded guides from every new source, an original
+  guide, a retained source part and a project-local skill without those checkouts.
+- Live synthetic selection checks after removal passed: reverse engineering
+  made zero skill calls and did not load the web workflow; fictional web-audit
+  planning made six skill calls and loaded it. Both made zero target/search calls.
+  These finite cases do not prove every future selection or technical finding.
+- Source-audit and web activation remain separate. Unavailable tools and required
+  execution isolation are explicit gaps; upstream delegation/install recipes are
+  reference material and do not grant additional permission.
+- Existing background jobs were preserved. The library was published through
+  validated atomic bundle updates and native filesystem discovery, without
+  restarting Harness or its authenticated browser. Invalid update preflight
+  leaves the active library untouched; user files are preserved.
+
 ## 0.5.1 — Modular, domain-scoped testing skills
 
 - 83 locally supplied Claude-BugHunter modules were imported with licenses,

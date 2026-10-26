@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 def test_real_library_has_complete_source_and_resolvable_progressive_references():
     report = skills.validate(ROOT / "harness/skills")
-    assert report["skills"] == 87 and report["imported"] == 83
+    assert report["skills"] >= 87 and report["imported"] >= 83
     assert report["max_entry_chars"] < 5000
 
 
@@ -35,6 +35,34 @@ def test_custom_skill_rejects_names_that_escape_or_cannot_be_discovered(tmp_path
     with pytest.raises(ValueError):
         skills.create(tmp_path, name)
     assert not (tmp_path / ".agents").exists()
+
+
+def test_hot_sync_publishes_new_bundles_and_preserves_user_files(tmp_path):
+    original = skills.create(tmp_path / "source", "custom-check")
+    source = original.parent.parent
+    destination = tmp_path / "managed/skills"
+    first = skills.sync(source, destination)
+    assert first["added_bundles"] == 1 and not first["restart_required"]
+    user_file = destination / "custom-check/user-notes.txt"
+    user_file.write_text("USER CONTENT")
+    original.write_text(original.read_text() + "\nAdditional reviewed guidance.\n")
+    second = skills.sync(source, destination)
+    assert second["updated_files"] == 1
+    assert user_file.read_text() == "USER CONTENT"
+    assert (destination / "custom-check/SKILL.md").read_bytes() == original.read_bytes()
+    assert not list(destination.parent.glob(".skills-stage-*"))
+
+
+def test_invalid_hot_sync_preserves_the_active_library(tmp_path):
+    original = skills.create(tmp_path / "source", "custom-check")
+    source = original.parent.parent
+    destination = tmp_path / "managed/skills"
+    skills.sync(source, destination)
+    before = (destination / "custom-check/SKILL.md").read_bytes()
+    original.write_text(original.read_text() + "\n[Missing](missing.md)\n")
+    with pytest.raises(ValueError, match="reference"):
+        skills.sync(source, destination)
+    assert (destination / "custom-check/SKILL.md").read_bytes() == before
 
 
 def test_skill_validation_rejects_missing_reference_and_changed_source_bytes(tmp_path):

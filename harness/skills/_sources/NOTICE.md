@@ -1,3 +1,7 @@
+# Multi-source library
+
+See [source/alias index](INDEX.md) for all repositories and licenses.
+
 # Imported skill attribution
 
 Source: https://github.com/elementalsouls/Claude-BugHunter

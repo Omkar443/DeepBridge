@@ -7,6 +7,7 @@ import {setTimeout as delay} from 'node:timers/promises';
 
 const root=resolve(dirname(fileURLToPath(import.meta.url)),'..');
 const sdk=resolve(process.argv[2] || process.env.DSH_PACKAGE_ROOT || '');
+const library=resolve(process.argv[3] || join(root,'harness/skills'));
 const {FileSystemSkillProvider}=await import(pathToFileURL(join(sdk,
   'node_modules/@deepseek-ai/dsh-skill-filesystem/lib/index.js')));
 const warnings=[];
@@ -14,16 +15,19 @@ const context={get:()=>undefined,logger:{warn:message=>warnings.push(message)}};
 const owner=new AbortController();
 const provider=new FileSystemSkillProvider(context,{signal:owner.signal,invalidate(){}}, {
   providerName:'deepbridge-validation',includeDefaultRoots:false,watch:false,
-  bundledSkillDir:join(root,'harness/skills'),
+  bundledSkillDir:library,
 });
 let temporary, watcher;
 try {
   const observed=await provider.list({cwd:root});
   const catalog=Array.isArray(observed)?observed:observed.candidates;
-  assert.equal(catalog.length,87);
+  const manifest=JSON.parse(await readFile(join(library,'_sources/manifest.json'),'utf8'));
+  assert.ok(catalog.length>=manifest.skills.length+4);
   const entries=new Map(catalog.map(row=>[row.name,row]));
+  for(const row of manifest.skills) assert.ok(entries.has(row.name),'Missing imported skill '+row.name);
   for(const name of ['web-security-audit','web-identity-matrix','web-browser-validation',
-                     'web-coverage-and-recovery','hunt-idor','hunt-graphql','apk-redteam-pipeline']) {
+                     'web-coverage-and-recovery','hunt-idor','hunt-graphql','apk-redteam-pipeline',
+                     'tob-variant-analysis','cf-source-security-audit','uc-webhook-trust']) {
     const body=await provider.get(entries.get(name),{});
     assert.equal(body.name,name);
     assert.ok(body.content.length<5000,'Entrypoints must not include the historical dossier');
@@ -51,7 +55,7 @@ try {
   await writeFile(path,(await readFile(path,'utf8')).replace('FIRST_REVISION','SECOND_REVISION'));
   assert.equal((await watcher.get(candidate,{})).content.trim(),'SECOND_REVISION');
   assert.equal(warnings.length,0,'No skill should disappear due to malformed metadata');
-  console.log(JSON.stringify({passed:true,native_discovered:catalog.length,progressive_loads:7,
+  console.log(JSON.stringify({passed:true,native_discovered:catalog.length,progressive_loads:10,
     watch_invalidation:true,body_refresh_without_restart:true,domain_metadata:true,website_requests:0}));
 } finally {
   await watcher?.dispose();await provider.dispose();owner.abort();

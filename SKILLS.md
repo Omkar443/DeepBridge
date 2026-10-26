@@ -1,8 +1,19 @@
 # Harness testing skills
 
-DeepBridge bundles 83 adapted Claude-BugHunter modules and four Harness-specific
-web guides. The native Harness `skill` tool lists and loads them on demand. You
-do not need Claude Code or the original source directory after installation.
+DeepBridge bundles 105 imported modules and four Harness-specific web guides:
+
+| Source | Imported modules | Focus |
+|---|---:|---|
+| Claude-BugHunter | 83 | Existing bug-hunting methodology and vulnerability classes |
+| Trail of Bits skills | 12 | Source context, differential/variant review, false-positive checks, scan interpretation and local test design |
+| UnboundCompute security-agent-skills | 9 | Webhook, signed URL, payment, passkey and canonicalization trust; source authorization/taint checks |
+| Cloudflare security-audit-skill | 1 | Source-first security review and evidence-ledger methodology |
+
+The native Harness `skill` tool lists and loads them on demand. Neither Claude
+Code nor the downloaded/source checkouts are required after installation. The
+original Claude-BugHunter folder and the three new checkouts were removed after
+verifying retained content. Scanner engines and execution sandboxes are not
+installed by importing these guides.
 
 ## When they apply
 
@@ -14,6 +25,11 @@ URL in a binary/report/tool result is not an activation request. A request only
 to open a login page stays limited to opening it.
 
 Other imported domains retain separate descriptions and activation conditions.
+The `tob-*` and `cf-source-security-audit` guides require a source-security-review
+objective and available source/artifacts; they do not start a code audit during
+ordinary binary reverse engineering. `uc-*` guides distinguish web versus source
+testing in their descriptions. Missing tools, protocol controls and sandbox
+capabilities remain explicit limitations, not passing tests.
 Discovery makes skills available; it does not run their commands. Source text,
 report examples and discovered hosts never grant target/action authorization.
 
@@ -68,13 +84,16 @@ folder under `harness/skills/<name>/SKILL.md` in this source repository. Run:
 ```bash
 deepbridge --skills-check
 deepbridge --skills-list
+deepbridge --skills-sync
 ```
 
-Load updated bundled files through the normal managed startup. If Harness is
-already running, finish/cancel its active work and use
-`deepbridge --restart-harness --think`. This reloads Harness plugins and the
-bundled copy without restarting the authenticated gateway/browser. Edit source
-bundles, not `.data/deepbridge/.../skills`, which is a managed copy.
+Use `deepbridge --skills-sync` to publish reviewed bundled updates without
+restarting Harness or interrupting background jobs. It validates a staged copy,
+publishes complete new bundles atomically and updates existing resources before
+entrypoints. Native discovery watches the managed root. Unknown/user files are
+preserved. For JavaScript plugin changes, finish/cancel active work before
+`deepbridge --restart-harness --think`. Edit source bundles, not the managed copy
+under `.data/deepbridge/.../skills`.
 
 Project skills take precedence over bundled skills of the same name, using
 Harness's native ranking. Use unique names unless an override is intentional.
@@ -89,6 +108,24 @@ resources. Only relevant parts should be read; these are local reference files,
 not a multipart transfer to ingest before testing. Concatenating ordered source
 parts reconstructs every original imported `SKILL.md` byte. Provenance hashes
 and licenses are under `harness/skills/_sources/`.
+
+The additional repository selections and pinned commits are declared in
+`harness/skill-sources.json`. Each namespaced bundle's index maps original
+resource paths and upstream skill names to retained files/catalog names. The
+importer checks commits, refuses overwrites and duplicate source content, and
+retains the supplied MIT or CC BY-SA 4.0 terms beside the relevant adaptations.
+See `harness/skills/_sources/INDEX.md` for the full source and license map.
+
+For a new reviewed source batch, use a selection file with the same schema:
+
+```bash
+python3 -m scripts.import_security_skill_repos --config /path/to/reviewed-selection.json --source-root /path/to/reviewed-checkouts
+```
+
+Include only the new selections in that batch; existing bundles/provenance are
+preserved. Review domain triggers, dependencies and licenses before activation.
+Keep external helpers as reference data unless their actual execution environment
+and authorization have been established.
 
 The original content includes historical Claude commands, tool assumptions,
 high-volume examples and report claims. Harness adapters preserve useful patterns
@@ -106,7 +143,8 @@ The importer refuses existing skill destinations and never executes source
 commands or fetches external tools. Review the proposed version before replacing
 bundles; preserve your additions and the upstream attribution/licenses.
 
-Attribution: https://github.com/elementalsouls/Claude-BugHunter, copyright 2026
-Sachin Sharma and credited contributors. Supplied content license, MIT license,
-NOTICE and credits are retained. DeepBridge adds adapters, indexes, bounded parts
-and the four web guides; it does not claim authorship of the imported material.
+Attribution: Claude-BugHunter (Sachin Sharma and credited contributors), Trail of
+Bits, Cloudflare and UnboundCompute (Riyan Dhiman). Supplied licenses, copyright
+notices and credits are retained per source. DeepBridge adds adapters, indexes,
+bounded parts and the four web guides; it does not claim authorship of imported
+material. Existing source claims/citations were not independently revalidated.

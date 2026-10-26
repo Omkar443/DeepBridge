@@ -46,6 +46,7 @@ def parser():
   deepbridge --import-firefox --think  Transfer saved Firefox login to Chromium
   deepbridge --status                  Check gateway and Harness
   deepbridge --skills-check            Validate the bundled testing skill library
+  deepbridge --skills-sync             Publish reviewed skills without a restart
   deepbridge --skill-new my-web-check  Create an editable project-local skill
 
 Firefox import automatically finds your Windows Firefox profile; no path needed.
@@ -59,6 +60,11 @@ Run in your project folder. Ctrl+C closes Harness; the browser/API stay warm.
         "--install", action="store_true", help="Install the WSL deepbridge command"
     )
     actions.add_argument("--skills-list", action="store_true", help="List bundled Harness skills")
+    actions.add_argument(
+        "--skills-sync",
+        action="store_true",
+        help="Update managed skills without restarting Harness",
+    )
     actions.add_argument(
         "--skills-check", action="store_true", help="Validate bundled skill references"
     )
@@ -829,10 +835,16 @@ def main(argv=None):
         require_wsl()
         if args.skill_description and not args.skill_new:
             raise RuntimeError("--skill-description requires --skill-new NAME")
-        if args.skills_list or args.skills_check or args.skill_new:
+        if args.skills_list or args.skills_check or args.skill_new or args.skills_sync:
             from app.cli import skills
 
-            if args.skill_new:
+            if args.skills_sync:
+                print(
+                    json.dumps(
+                        skills.sync(ROOT / "harness/skills", state_directory() / "skills"), indent=2
+                    )
+                )
+            elif args.skill_new:
                 path = skills.create(
                     args.project or Path.cwd(), args.skill_new, args.skill_description
                 )

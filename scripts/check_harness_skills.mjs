@@ -16,6 +16,7 @@ const work=mkdtempSync(join(root,'.tmp/harness-skills-'));
 const managed=join(work,'managed');
 let calls=0, sawCatalog=false, sawMain=false, sawTopic=false, sawReference=false,
   sawCustom=false, inputLimitExceeded=false;
+const newRepoLoads=new Set();
 const packet=(delta,finish_reason=null)=>'data: '+JSON.stringify({
   choices:[{index:0,delta,finish_reason}]})+'\n\n';
 const server=createServer(async(req,res)=>{
@@ -39,12 +40,17 @@ const server=createServer(async(req,res)=>{
     sawTopic ||= results.includes('hunt-idor: Harness guide');
     sawReference ||= results.includes('Crown Jewel Targets') && results.includes('IDOR');
     sawCustom ||= results.includes('CUSTOM_PROJECT_SKILL_731');
+    for(const name of ['tob-variant-analysis','cf-source-security-audit','uc-webhook-trust'])
+      if(results.includes('# '+name)) newRepoLoads.add(name);
     inputLimitExceeded ||= raw.length>150000;
     const queue=[
       ['skill',{name:'web-security-audit'}],
       ['skill',{name:'hunt-idor'}],
       ['read',{file_path:join(managed,'skills/hunt-idor/references/source/part-001.md')}],
       ['skill',{name:'local-export-check'}],
+      ['skill',{name:'tob-variant-analysis'}],
+      ['skill',{name:'cf-source-security-audit'}],
+      ['skill',{name:'uc-webhook-trust'}],
     ];
     const next=queue[calls++];
     res.writeHead(200,{'Content-Type':'text/event-stream'});
@@ -93,10 +99,11 @@ try {
   const code=await new Promise((resolve,reject)=>{child.once('error',reject);child.once('exit',resolve);});
   clearTimeout(deadline);
   const events=JSON.parse(readFileSync(join(work,'events.json'),'utf8'));
-  passed=code===0 && calls===5 && sawCatalog && sawMain && sawTopic && sawReference && sawCustom &&
+  passed=code===0 && calls===8 && newRepoLoads.size===3 && sawCatalog && sawMain && sawTopic && sawReference && sawCustom &&
     !inputLimitExceeded && events.completed && events.readCalls===1 && stdout.includes('SKILLS_INTEGRATION_OK');
   report={passed,model_requests:calls,native_catalog:sawCatalog,main_loaded:sawMain,
     topic_loaded:sawTopic,exact_source_read:sawReference,project_skill_loaded:sawCustom,
+    new_repository_guides_loaded:newRepoLoads.size,
     bounded_prompt:!inputLimitExceeded,website_requests:0,target_requests:0,stderr_bytes:stderr.length};
   if(!passed) writeFileSync(join(work,'diagnostic.log'),stderr);
   console.log(JSON.stringify(report));

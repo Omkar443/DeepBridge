@@ -2,9 +2,14 @@
 
 import hashlib
 import json
+import os
 import re
+import shutil
+import tempfile
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
+
+from app.cli.files import replace_owned_temp
 
 SKILL_NAME = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*\Z")
 
@@ -69,6 +74,10 @@ def validate(root):
     if manifest.is_file():
         provenance = json.loads(manifest.read_text(encoding="utf-8"))
         for row in provenance["skills"]:
+            if not SKILL_NAME.fullmatch(row["name"]) or row["name"] not in {
+                entry["name"] for entry in rows
+            }:
+                raise ValueError("Invalid or missing imported bundle")
             bundle = root / row["name"]
             parts = []
             for name in row["parts"]:
@@ -82,6 +91,12 @@ def validate(root):
             raw = b"".join(parts)
             if hashlib.sha256(raw).hexdigest() != row["source_sha256"]:
                 raise ValueError("Upstream content changed: " + row["name"])
+            for resource in row.get("resources", []):
+                path = (bundle / resource["path"]).resolve()
+                if not path.is_relative_to(bundle.resolve()) or path.is_symlink():
+                    raise ValueError("Imported resource escaped its bundle")
+                if hashlib.sha256(path.read_bytes()).hexdigest() != resource["sha256"]:
+                    raise ValueError("Imported resource content changed: " + row["name"])
             imported += 1
     return {
         "valid": True,
@@ -97,6 +112,60 @@ def project_skill_root(directory):
         if (parent / ".git").exists():
             return parent / ".agents/skills"
     return directory / ".agents/skills"
+
+
+def sync(source, destination):
+    """Publish complete skill bundles to the watched managed root, without restarts."""
+    for path in (source, destination):
+        if path.is_symlink() or (hasattr(path, "is_junction") and path.is_junction()):
+            raise ValueError("Linked skill roots require manual review")
+    source, destination = source.resolve(), destination.resolve()
+    if source == destination or destination.is_relative_to(source):
+        raise ValueError("Managed skill destination must be separate from source")
+    validate(source)
+    for path in source.rglob("*"):
+        if path.is_symlink() or (hasattr(path, "is_junction") and path.is_junction()):
+            raise ValueError("Linked source resources require manual review")
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    staged = Path(tempfile.mkdtemp(prefix=".skills-stage-", dir=destination.parent)).resolve()
+    added, updated = 0, 0
+    try:
+        shutil.copytree(source, staged, dirs_exist_ok=True)
+        validate(staged)
+        destination.mkdir(exist_ok=True)
+        # Attribution/resources land before new entrypoints become discoverable.
+        for folder in sorted(staged.iterdir(), key=lambda path: path.name != "_sources"):
+            target = destination / folder.name
+            if not folder.is_dir():
+                continue
+            if target.is_symlink() or (hasattr(target, "is_junction") and target.is_junction()):
+                raise ValueError("Managed skill links require manual review")
+            if not target.exists():
+                os.replace(folder, target)
+                added += (target / "SKILL.md").is_file()
+                continue
+            # Preserve unknown/user files; update only files owned by the source.
+            files = sorted(folder.rglob("*"), key=lambda path: path.name == "SKILL.md")
+            for path in files:
+                if not path.is_file():
+                    continue
+                output = target / path.relative_to(folder)
+                if not output.resolve().is_relative_to(destination):
+                    raise ValueError("Managed skill resource escaped destination")
+                output.parent.mkdir(parents=True, exist_ok=True)
+                if not output.is_file() or output.read_bytes() != path.read_bytes():
+                    replace_owned_temp(path, output)
+                    updated += 1
+        return {
+            **validate(destination),
+            "added_bundles": added,
+            "updated_files": updated,
+            "restart_required": False,
+        }
+    finally:
+        if staged.parent != destination.parent or not staged.name.startswith(".skills-stage-"):
+            raise ValueError("Unexpected skill staging path; cleanup refused")
+        shutil.rmtree(staged)
 
 
 def create(directory, name, description=None):

@@ -1,6 +1,6 @@
 {
-  "schema": 1,
-  "source": "elementalsouls/Claude-BugHunter",
+  "schema": 2,
+  "source": "multiple-reviewed-repositories",
   "skills": [
     {
       "name": "apk-redteam-pipeline",
@@ -11,7 +11,9 @@
         "references/source/part-001.md",
         "references/source/part-002.md"
       ],
-      "domain": "mobile"
+      "domain": "mobile",
+      "repository": "elementalsouls/Claude-BugHunter",
+      "resources": []
     },
     {
       "name": "bb-local-toolkit",
@@ -27,7 +29,9 @@
         "references/source/part-006.md",
         "references/source/part-007.md"
       ],
-      "domain": "audit-support"
+      "domain": "audit-support",
+      "repository": "elementalsouls/Claude-BugHunter",
+      "resources": []
     },
     {
       "name": "bb-methodology",
@@ -39,7 +43,9 @@
         "references/source/part-002.md",
         "references/source/part-003.md"
       ],
-      "domain": "audit-support"
+      "domain": "audit-support",
+      "repository": "elementalsouls/Claude-BugHunter",
+      "resources": []
     },
     {
       "name": "bug-bounty",
@@ -55,7 +61,9 @@
         "references/source/part-006.md",
         "references/source/part-007.md"
       ],
-      "domain": "audit-support"
+      "domain": "audit-support",
+      "repository": "elementalsouls/Claude-BugHunter",
+      "resources": []
     },
     {
       "name": "bugcrowd-reporting",
@@ -66,7 +74,9 @@
         "references/source/part-001.md",
         "references/source/part-002.md"
       ],
-      "domain": "audit-support"
+      "domain": "audit-support",
+      "repository": "elementalsouls/Claude-BugHunter",
+      "resources": []
     },
     {
       "name": "cloud-iam-deep",
@@ -78,7 +88,9 @@
         "references/source/part-002.md",
         "references/source/part-003.md"
       ],
-      "domain": "infrastructure"
+      "domain": "infrastructure",
+      "repository": "elementalsouls/Claude-BugHunter",
+      "resources": []
     },
     {
       "name": "enterprise-vpn-attack",
@@ -89,7 +101,9 @@
         "references/source/part-001.md",
         "references/source/part-002.md"
       ],
-      "domain": "infrastructure"
+      "domain": "infrastructure",
+      "repository": "elementalsouls/Claude-BugHunter",
+      "resources": []
     },
     {
       "name": "evidence-hygiene",
@@ -100,7 +114,9 @@
         "references/source/part-001.md",
         "references/source/part-002.md"
       ],
-      "domain": "audit-support"
+      "domain": "audit-support",
+      "repository": "elementalsouls/Claude-BugHunter",
+      "resources": []
     },
     {
       "name": "hunt-api-misconfig",
@@ -111,7 +127,9 @@
         "references/source/part-001.md",
         "references/source/part-002.md"
       ],
-      "domain": "web"
+      "domain": "web",
+      "repository": "elementalsouls/Claude-BugHunter",
+      "resources": []
     },
     {
       "name": "hunt-aspnet",
@@ -122,7 +140,9 @@
         "references/source/part-001.md",
         "references/source/part-002.md"
       ],
-      "domain": "web"
+      "domain": "web",
+      "repository": "elementalsouls/Claude-BugHunter",
+      "resources": []
     },
     {
       "name": "hunt-ato",
@@ -133,7 +153,9 @@
         "references/source/part-001.md",
         "references/source/part-002.md"
       ],
-      "domain": "web"
+      "domain": "web",
+      "repository": "elementalsouls/Claude-BugHunter",
+      "resources": []
     },
     {
       "name": "hunt-auth-bypass",
@@ -146,7 +168,9 @@
         "references/source/part-003.md",
         "references/source/part-004.md"
       ],
-      "domain": "web"
+      "domain": "web",
+      "repository": "elementalsouls/Claude-BugHunter",
+      "resources": []
     },
     {
       "name": "hunt-brute-force",
@@ -157,7 +181,9 @@
         "references/source/part-001.md",
         "references/source/part-002.md"
       ],
-      "domain": "web"
+      "domain": "web",
+      "repository": "elementalsouls/Claude-BugHunter",
+      "resources": []
     },
     {
       "name": "hunt-business-logic",
@@ -168,7 +194,9 @@
         "references/source/part-001.md",
         "references/source/part-002.md"
       ],
-      "domain": "web"
+      "domain": "web",
+      "repository": "elementalsouls/Claude-BugHunter",
+      "resources": []
     },
     {
       "name": "hunt-cache-poison",
@@ -179,7 +207,9 @@
         "references/source/part-001.md",
         "references/source/part-002.md"
       ],
-      "domain": "web"
+      "domain": "web",
+      "repository": "elementalsouls/Claude-BugHunter",
+      "resources": []
     },
     {
       "name": "hunt-captcha-bypass",
@@ -189,7 +219,9 @@
       "parts": [
         "references/source/part-001.md"
       ],
-      "domain": "web"
+      "domain": "web",
+      "repository": "elementalsouls/Claude-BugHunter",
+      "resources": []
     },
     {
       "name": "hunt-cicd",
@@ -200,7 +232,9 @@
         "references/source/part-001.md",
         "references/source/part-002.md"
       ],
-      "domain": "infrastructure"
+      "domain": "infrastructure",
+      "repository": "elementalsouls/Claude-BugHunter",
+      "resources": []
     },
     {
       "name": "hunt-clickjacking",
@@ -210,7 +244,9 @@
       "parts": [
         "references/source/part-001.md"
       ],
-      "domain": "web"
+      "domain": "web",
+      "repository": "elementalsouls/Claude-BugHunter",
+      "resources": []
     },
     {
       "name": "hunt-cloud-misconfig",
@@ -221,7 +257,9 @@
         "references/source/part-001.md",
         "references/source/part-002.md"
       ],
-      "domain": "infrastructure"
+      "domain": "infrastructure",
+      "repository": "elementalsouls/Claude-BugHunter",
+      "resources": []
     },
     {
       "name": "hunt-cors",
@@ -232,7 +270,9 @@
         "references/source/part-001.md",
         "references/source/part-002.md"
       ],
-      "domain": "web"
+      "domain": "web",
+      "repository": "elementalsouls/Claude-BugHunter",
+      "resources": []
     },
     {
       "name": "hunt-csrf",
@@ -244,7 +284,9 @@
         "references/source/part-002.md",
         "references/source/part-003.md"
       ],
-      "domain": "web"
+      "domain": "web",
+      "repository": "elementalsouls/Claude-BugHunter",
+      "resources": []
     },
     {
       "name": "hunt-deserialization",
@@ -254,7 +296,9 @@
       "parts": [
         "references/source/part-001.md"
       ],
-      "domain": "web"
+      "domain": "web",
+      "repository": "elementalsouls/Claude-BugHunter",
+      "resources": []
     },
     {
       "name": "hunt-dispatch",
@@ -265,7 +309,9 @@
         "references/source/part-001.md",
         "references/source/part-002.md"
       ],
-      "domain": "web"
+      "domain": "web",
+      "repository": "elementalsouls/Claude-BugHunter",
+      "resources": []
     },
     {
       "name": "hunt-dom",
@@ -276,7 +322,9 @@
         "references/source/part-001.md",
         "references/source/part-002.md"
       ],
-      "domain": "web"
+      "domain": "web",
+      "repository": "elementalsouls/Claude-BugHunter",
+      "resources": []
     },
     {
       "name": "hunt-exceptional-conditions",
@@ -286,7 +334,9 @@
       "parts": [
         "references/source/part-001.md"
       ],
-      "domain": "web"
+      "domain": "web",
+      "repository": "elementalsouls/Claude-BugHunter",
+      "resources": []
     },
     {
       "name": "hunt-file-upload",
@@ -296,7 +346,9 @@
       "parts": [
         "references/source/part-001.md"
       ],
-      "domain": "web"
+      "domain": "web",
+      "repository": "elementalsouls/Claude-BugHunter",
+      "resources": []
     },
     {
       "name": "hunt-fintech-graphql",
@@ -307,7 +359,9 @@
         "references/source/part-001.md",
         "references/source/part-002.md"
       ],
-      "domain": "web"
+      "domain": "web",
+      "repository": "elementalsouls/Claude-BugHunter",
+      "resources": []
     },
     {
       "name": "hunt-forgot-password",
@@ -317,7 +371,9 @@
       "parts": [
         "references/source/part-001.md"
       ],
-      "domain": "web"
+      "domain": "web",
+      "repository": "elementalsouls/Claude-BugHunter",
+      "resources": []
     },
     {
       "name": "hunt-graphql",
@@ -328,7 +384,9 @@
         "references/source/part-001.md",
         "references/source/part-002.md"
       ],
-      "domain": "web"
+      "domain": "web",
+      "repository": "elementalsouls/Claude-BugHunter",
+      "resources": []
     },
     {
       "name": "hunt-grpc",
@@ -339,7 +397,9 @@
         "references/source/part-001.md",
         "references/source/part-002.md"
       ],
-      "domain": "web"
+      "domain": "web",
+      "repository": "elementalsouls/Claude-BugHunter",
+      "resources": []
     },
     {
       "name": "hunt-host-header",
@@ -350,7 +410,9 @@
         "references/source/part-001.md",
         "references/source/part-002.md"
       ],
-      "domain": "web"
+      "domain": "web",
+      "repository": "elementalsouls/Claude-BugHunter",
+      "resources": []
     },
     {
       "name": "hunt-html-injection",
@@ -360,7 +422,9 @@
       "parts": [
         "references/source/part-001.md"
       ],
-      "domain": "web"
+      "domain": "web",
+      "repository": "elementalsouls/Claude-BugHunter",
+      "resources": []
     },
     {
       "name": "hunt-http-smuggling",
@@ -370,7 +434,9 @@
       "parts": [
         "references/source/part-001.md"
       ],
-      "domain": "web"
+      "domain": "web",
+      "repository": "elementalsouls/Claude-BugHunter",
+      "resources": []
     },
     {
       "name": "hunt-idor",
@@ -381,7 +447,9 @@
         "references/source/part-001.md",
         "references/source/part-002.md"
       ],
-      "domain": "web"
+      "domain": "web",
+      "repository": "elementalsouls/Claude-BugHunter",
+      "resources": []
     },
     {
       "name": "hunt-jwt-crypto",
@@ -391,7 +459,9 @@
       "parts": [
         "references/source/part-001.md"
       ],
-      "domain": "web"
+      "domain": "web",
+      "repository": "elementalsouls/Claude-BugHunter",
+      "resources": []
     },
     {
       "name": "hunt-k8s",
@@ -402,7 +472,9 @@
         "references/source/part-001.md",
         "references/source/part-002.md"
       ],
-      "domain": "infrastructure"
+      "domain": "infrastructure",
+      "repository": "elementalsouls/Claude-BugHunter",
+      "resources": []
     },
     {
       "name": "hunt-laravel",
@@ -412,7 +484,9 @@
       "parts": [
         "references/source/part-001.md"
       ],
-      "domain": "web"
+      "domain": "web",
+      "repository": "elementalsouls/Claude-BugHunter",
+      "resources": []
     },
     {
       "name": "hunt-ldap",
@@ -423,7 +497,9 @@
         "references/source/part-001.md",
         "references/source/part-002.md"
       ],
-      "domain": "web"
+      "domain": "web",
+      "repository": "elementalsouls/Claude-BugHunter",
+      "resources": []
     },
     {
       "name": "hunt-lfi",
@@ -434,7 +510,9 @@
         "references/source/part-001.md",
         "references/source/part-002.md"
       ],
-      "domain": "web"
+      "domain": "web",
+      "repository": "elementalsouls/Claude-BugHunter",
+      "resources": []
     },
     {
       "name": "hunt-llm-ai",
@@ -445,7 +523,9 @@
         "references/source/part-001.md",
         "references/source/part-002.md"
       ],
-      "domain": "web"
+      "domain": "web",
+      "repository": "elementalsouls/Claude-BugHunter",
+      "resources": []
     },
     {
       "name": "hunt-mfa-bypass",
@@ -455,7 +535,9 @@
       "parts": [
         "references/source/part-001.md"
       ],
-      "domain": "web"
+      "domain": "web",
+      "repository": "elementalsouls/Claude-BugHunter",
+      "resources": []
     },
     {
       "name": "hunt-misc",
@@ -467,7 +549,9 @@
         "references/source/part-002.md",
         "references/source/part-003.md"
       ],
-      "domain": "web"
+      "domain": "web",
+      "repository": "elementalsouls/Claude-BugHunter",
+      "resources": []
     },
     {
       "name": "hunt-nextjs",
@@ -477,7 +561,9 @@
       "parts": [
         "references/source/part-001.md"
       ],
-      "domain": "web"
+      "domain": "web",
+      "repository": "elementalsouls/Claude-BugHunter",
+      "resources": []
     },
     {
       "name": "hunt-nodejs",
@@ -487,7 +573,9 @@
       "parts": [
         "references/source/part-001.md"
       ],
-      "domain": "web"
+      "domain": "web",
+      "repository": "elementalsouls/Claude-BugHunter",
+      "resources": []
     },
     {
       "name": "hunt-nosqli",
@@ -497,7 +585,9 @@
       "parts": [
         "references/source/part-001.md"
       ],
-      "domain": "web"
+      "domain": "web",
+      "repository": "elementalsouls/Claude-BugHunter",
+      "resources": []
     },
     {
       "name": "hunt-ntlm-info",
@@ -508,7 +598,9 @@
         "references/source/part-001.md",
         "references/source/part-002.md"
       ],
-      "domain": "web"
+      "domain": "web",
+      "repository": "elementalsouls/Claude-BugHunter",
+      "resources": []
     },
     {
       "name": "hunt-oauth",
@@ -520,7 +612,9 @@
         "references/source/part-002.md",
         "references/source/part-003.md"
       ],
-      "domain": "web"
+      "domain": "web",
+      "repository": "elementalsouls/Claude-BugHunter",
+      "resources": []
     },
     {
       "name": "hunt-open-redirect",
@@ -530,7 +624,9 @@
       "parts": [
         "references/source/part-001.md"
       ],
-      "domain": "web"
+      "domain": "web",
+      "repository": "elementalsouls/Claude-BugHunter",
+      "resources": []
     },
     {
       "name": "hunt-race-condition",
@@ -543,7 +639,9 @@
         "references/source/part-003.md",
         "references/source/part-004.md"
       ],
-      "domain": "web"
+      "domain": "web",
+      "repository": "elementalsouls/Claude-BugHunter",
+      "resources": []
     },
     {
       "name": "hunt-rag-vector",
@@ -553,7 +651,9 @@
       "parts": [
         "references/source/part-001.md"
       ],
-      "domain": "web"
+      "domain": "web",
+      "repository": "elementalsouls/Claude-BugHunter",
+      "resources": []
     },
     {
       "name": "hunt-rce",
@@ -565,7 +665,9 @@
         "references/source/part-002.md",
         "references/source/part-003.md"
       ],
-      "domain": "web"
+      "domain": "web",
+      "repository": "elementalsouls/Claude-BugHunter",
+      "resources": []
     },
     {
       "name": "hunt-saml",
@@ -575,7 +677,9 @@
       "parts": [
         "references/source/part-001.md"
       ],
-      "domain": "web"
+      "domain": "web",
+      "repository": "elementalsouls/Claude-BugHunter",
+      "resources": []
     },
     {
       "name": "hunt-session",
@@ -586,7 +690,9 @@
         "references/source/part-001.md",
         "references/source/part-002.md"
       ],
-      "domain": "web"
+      "domain": "web",
+      "repository": "elementalsouls/Claude-BugHunter",
+      "resources": []
     },
     {
       "name": "hunt-shadow-api",
@@ -596,7 +702,9 @@
       "parts": [
         "references/source/part-001.md"
       ],
-      "domain": "web"
+      "domain": "web",
+      "repository": "elementalsouls/Claude-BugHunter",
+      "resources": []
     },
     {
       "name": "hunt-sharepoint",
@@ -609,7 +717,9 @@
         "references/source/part-003.md",
         "references/source/part-004.md"
       ],
-      "domain": "web"
+      "domain": "web",
+      "repository": "elementalsouls/Claude-BugHunter",
+      "resources": []
     },
     {
       "name": "hunt-source-leak",
@@ -619,7 +729,9 @@
       "parts": [
         "references/source/part-001.md"
       ],
-      "domain": "web"
+      "domain": "web",
+      "repository": "elementalsouls/Claude-BugHunter",
+      "resources": []
     },
     {
       "name": "hunt-spa-api",
@@ -629,7 +741,9 @@
       "parts": [
         "references/source/part-001.md"
       ],
-      "domain": "web"
+      "domain": "web",
+      "repository": "elementalsouls/Claude-BugHunter",
+      "resources": []
     },
     {
       "name": "hunt-springboot",
@@ -639,7 +753,9 @@
       "parts": [
         "references/source/part-001.md"
       ],
-      "domain": "web"
+      "domain": "web",
+      "repository": "elementalsouls/Claude-BugHunter",
+      "resources": []
     },
     {
       "name": "hunt-sqli",
@@ -650,7 +766,9 @@
         "references/source/part-001.md",
         "references/source/part-002.md"
       ],
-      "domain": "web"
+      "domain": "web",
+      "repository": "elementalsouls/Claude-BugHunter",
+      "resources": []
     },
     {
       "name": "hunt-ssrf",
@@ -662,7 +780,9 @@
         "references/source/part-002.md",
         "references/source/part-003.md"
       ],
-      "domain": "web"
+      "domain": "web",
+      "repository": "elementalsouls/Claude-BugHunter",
+      "resources": []
     },
     {
       "name": "hunt-ssti",
@@ -672,7 +792,9 @@
       "parts": [
         "references/source/part-001.md"
       ],
-      "domain": "web"
+      "domain": "web",
+      "repository": "elementalsouls/Claude-BugHunter",
+      "resources": []
     },
     {
       "name": "hunt-subdomain",
@@ -684,7 +806,9 @@
         "references/source/part-002.md",
         "references/source/part-003.md"
       ],
-      "domain": "web"
+      "domain": "web",
+      "repository": "elementalsouls/Claude-BugHunter",
+      "resources": []
     },
     {
       "name": "hunt-tls-network",
@@ -695,7 +819,9 @@
         "references/source/part-001.md",
         "references/source/part-002.md"
       ],
-      "domain": "web"
+      "domain": "web",
+      "repository": "elementalsouls/Claude-BugHunter",
+      "resources": []
     },
     {
       "name": "hunt-websocket",
@@ -706,7 +832,9 @@
         "references/source/part-001.md",
         "references/source/part-002.md"
       ],
-      "domain": "web"
+      "domain": "web",
+      "repository": "elementalsouls/Claude-BugHunter",
+      "resources": []
     },
     {
       "name": "hunt-xss",
@@ -718,7 +846,9 @@
         "references/source/part-002.md",
         "references/source/part-003.md"
       ],
-      "domain": "web"
+      "domain": "web",
+      "repository": "elementalsouls/Claude-BugHunter",
+      "resources": []
     },
     {
       "name": "hunt-xxe",
@@ -729,7 +859,9 @@
         "references/source/part-001.md",
         "references/source/part-002.md"
       ],
-      "domain": "web"
+      "domain": "web",
+      "repository": "elementalsouls/Claude-BugHunter",
+      "resources": []
     },
     {
       "name": "ios-redteam-pipeline",
@@ -740,7 +872,9 @@
         "references/source/part-001.md",
         "references/source/part-002.md"
       ],
-      "domain": "mobile"
+      "domain": "mobile",
+      "repository": "elementalsouls/Claude-BugHunter",
+      "resources": []
     },
     {
       "name": "m365-entra-attack",
@@ -751,7 +885,9 @@
         "references/source/part-001.md",
         "references/source/part-002.md"
       ],
-      "domain": "infrastructure"
+      "domain": "infrastructure",
+      "repository": "elementalsouls/Claude-BugHunter",
+      "resources": []
     },
     {
       "name": "meme-coin-audit",
@@ -762,7 +898,9 @@
         "references/source/part-001.md",
         "references/source/part-002.md"
       ],
-      "domain": "web3"
+      "domain": "web3",
+      "repository": "elementalsouls/Claude-BugHunter",
+      "resources": []
     },
     {
       "name": "mid-engagement-ir-detection",
@@ -773,7 +911,9 @@
         "references/source/part-001.md",
         "references/source/part-002.md"
       ],
-      "domain": "infrastructure"
+      "domain": "infrastructure",
+      "repository": "elementalsouls/Claude-BugHunter",
+      "resources": []
     },
     {
       "name": "offensive-osint",
@@ -786,7 +926,115 @@
         "references/source/part-003.md",
         "references/source/part-004.md"
       ],
-      "domain": "osint"
+      "domain": "osint",
+      "repository": "elementalsouls/Claude-BugHunter",
+      "resources": [
+        {
+          "path": "references/resources/README.md",
+          "original_path": "skills/offensive-osint/README.md",
+          "sha256": "467d1d3e6b762b22e67e7b72a24654c9a47603c70f563abe3377f6b49ecce5ed"
+        },
+        {
+          "path": "references/resources/references/breach-and-credentials.md",
+          "original_path": "skills/offensive-osint/references/breach-and-credentials.md",
+          "sha256": "bd848970020303eb1fe9f0f8bfc183b10c72bed91c5335623f32fa147e37a644"
+        },
+        {
+          "path": "references/resources/references/dork-corpus.md",
+          "original_path": "skills/offensive-osint/references/dork-corpus.md",
+          "sha256": "27a0ea33aae4a41f52414dc9fb416bc4ce9b9060ef9ce83ecd28c2e31358ff5a"
+        },
+        {
+          "path": "references/resources/references/helpers-and-automation.md",
+          "original_path": "skills/offensive-osint/references/helpers-and-automation.md",
+          "sha256": "18222d4f89ec8226f49bab3e2acdc178ca867730183030a63c8c943a1f0e8da3"
+        },
+        {
+          "path": "references/resources/references/identity-fabric.md",
+          "original_path": "skills/offensive-osint/references/identity-fabric.md",
+          "sha256": "e095650ee3363d749d06897f16fc6b18805f8b0eb9e6d38112ada00dfd7ebbf5"
+        },
+        {
+          "path": "references/resources/references/people-osint.md",
+          "original_path": "skills/offensive-osint/references/people-osint.md",
+          "sha256": "8224826d039efafb46404c139c7e9ab8f0d7ca2d9a3a84260c728067ce87dfb8"
+        },
+        {
+          "path": "references/resources/references/probes-and-wordlists.md",
+          "original_path": "skills/offensive-osint/references/probes-and-wordlists.md",
+          "sha256": "0c8e3f606fc9cb5f98ac1359be8d7ca43d003e92df740c10980a1addb72b9dff"
+        },
+        {
+          "path": "references/resources/references/recon-stack.md",
+          "original_path": "skills/offensive-osint/references/recon-stack.md",
+          "sha256": "02c4a55a4608a81e300e0b1d9e07c8c5efcd2f0ed3de0ce68287df9b954c9824"
+        },
+        {
+          "path": "references/resources/references/recon-techniques.md",
+          "original_path": "skills/offensive-osint/references/recon-techniques.md",
+          "sha256": "f0c26ac632a3d77c7958041370b68908c2b038dcb7500c84eb96a4045f1171e2"
+        },
+        {
+          "path": "references/resources/references/saas-public-surfaces.md",
+          "original_path": "skills/offensive-osint/references/saas-public-surfaces.md",
+          "sha256": "8dd69304c0024f57923035b9e5b3c17f2c6e9d8aa07b534667b09c0c4f3ec916"
+        },
+        {
+          "path": "references/resources/references/secret-patterns.md",
+          "original_path": "skills/offensive-osint/references/secret-patterns.md",
+          "sha256": "e3dd03875a4c1f94a4e0877fdff1142c14ba17d95743f990ae5cb920e2b043d4"
+        },
+        {
+          "path": "references/resources/references/secret-validators.md",
+          "original_path": "skills/offensive-osint/references/secret-validators.md",
+          "sha256": "cc5ca501bdcaf7563bc107e53e54b6fca1d17be34c5cd9cb8ab79cf6c02c3f98"
+        },
+        {
+          "path": "references/resources/references/sector-notes.md",
+          "original_path": "skills/offensive-osint/references/sector-notes.md",
+          "sha256": "2610b772afd853d042bd01c3f8f4e70b3fb04ac48b75263ae46726ab08ac992f"
+        },
+        {
+          "path": "references/resources/references/severity-matrix.md",
+          "original_path": "skills/offensive-osint/references/severity-matrix.md",
+          "sha256": "9674805dd38d80191adb06811321304f04d4748cfee72327908985acfe56ea65"
+        },
+        {
+          "path": "references/resources/references/specialized-osint.md",
+          "original_path": "skills/offensive-osint/references/specialized-osint.md",
+          "sha256": "e42f9fbf55090951a759e5bdf6b2d2007f0fe236ff543d96bd36edc4b64013f4"
+        },
+        {
+          "path": "references/resources/references/tooling-install.md",
+          "original_path": "skills/offensive-osint/references/tooling-install.md",
+          "sha256": "55832c19d864329443ad99c5ff44066a358ab65a776503623ed4462bb7d8af18"
+        },
+        {
+          "path": "references/resources/scripts/dashboard.py",
+          "original_path": "skills/offensive-osint/scripts/dashboard.py",
+          "sha256": "1263b26a4b2a577581ca41d27808c79a7c00426b33bf39a5c490cd88112116d8"
+        },
+        {
+          "path": "references/resources/scripts/h1_reference.py",
+          "original_path": "skills/offensive-osint/scripts/h1_reference.py",
+          "sha256": "47016d16e9d4c53d3b6d71a085a53378eb46966d2d6d3198dd4ca5cc4ced82b4"
+        },
+        {
+          "path": "references/resources/scripts/secret_scan.py",
+          "original_path": "skills/offensive-osint/scripts/secret_scan.py",
+          "sha256": "a919c77b06c581edf8f3c9530dd80b78b15df79d8ae6431f0188537d7462c5c7"
+        },
+        {
+          "path": "references/resources/scripts/assets/archivo-black.woff2",
+          "original_path": "skills/offensive-osint/scripts/assets/archivo-black.woff2",
+          "sha256": "a69dfe4ff8ea7fd225bc3c1fe703866e9ec308024bbac1b27cd76cc63f5e3e54"
+        },
+        {
+          "path": "references/resources/scripts/assets/FONT-LICENSE.txt",
+          "original_path": "skills/offensive-osint/scripts/assets/FONT-LICENSE.txt",
+          "sha256": "f79142caf52f977164a13ec09ec82ffd993d8a3851c0afb15ac468c386ad9eff"
+        }
+      ]
     },
     {
       "name": "okta-attack",
@@ -798,7 +1046,9 @@
         "references/source/part-002.md",
         "references/source/part-003.md"
       ],
-      "domain": "infrastructure"
+      "domain": "infrastructure",
+      "repository": "elementalsouls/Claude-BugHunter",
+      "resources": []
     },
     {
       "name": "osint-methodology",
@@ -816,7 +1066,15 @@
         "references/source/part-008.md",
         "references/source/part-009.md"
       ],
-      "domain": "osint"
+      "domain": "osint",
+      "repository": "elementalsouls/Claude-BugHunter",
+      "resources": [
+        {
+          "path": "references/resources/README.md",
+          "original_path": "skills/osint-methodology/README.md",
+          "sha256": "b2d5e48b65339f4cc2a38a715a3a8b4298d67c8000efc695a553171693239cfe"
+        }
+      ]
     },
     {
       "name": "recon-scope-triage",
@@ -826,7 +1084,9 @@
       "parts": [
         "references/source/part-001.md"
       ],
-      "domain": "audit-support"
+      "domain": "audit-support",
+      "repository": "elementalsouls/Claude-BugHunter",
+      "resources": []
     },
     {
       "name": "redteam-mindset",
@@ -838,7 +1098,9 @@
         "references/source/part-002.md",
         "references/source/part-003.md"
       ],
-      "domain": "audit-support"
+      "domain": "audit-support",
+      "repository": "elementalsouls/Claude-BugHunter",
+      "resources": []
     },
     {
       "name": "redteam-report-template",
@@ -849,7 +1111,9 @@
         "references/source/part-001.md",
         "references/source/part-002.md"
       ],
-      "domain": "audit-support"
+      "domain": "audit-support",
+      "repository": "elementalsouls/Claude-BugHunter",
+      "resources": []
     },
     {
       "name": "report-writing",
@@ -860,7 +1124,9 @@
         "references/source/part-001.md",
         "references/source/part-002.md"
       ],
-      "domain": "audit-support"
+      "domain": "audit-support",
+      "repository": "elementalsouls/Claude-BugHunter",
+      "resources": []
     },
     {
       "name": "security-arsenal",
@@ -872,7 +1138,9 @@
         "references/source/part-002.md",
         "references/source/part-003.md"
       ],
-      "domain": "audit-support"
+      "domain": "audit-support",
+      "repository": "elementalsouls/Claude-BugHunter",
+      "resources": []
     },
     {
       "name": "supply-chain-attack-recon",
@@ -885,7 +1153,9 @@
         "references/source/part-003.md",
         "references/source/part-004.md"
       ],
-      "domain": "infrastructure"
+      "domain": "infrastructure",
+      "repository": "elementalsouls/Claude-BugHunter",
+      "resources": []
     },
     {
       "name": "triage-validation",
@@ -896,7 +1166,9 @@
         "references/source/part-001.md",
         "references/source/part-002.md"
       ],
-      "domain": "audit-support"
+      "domain": "audit-support",
+      "repository": "elementalsouls/Claude-BugHunter",
+      "resources": []
     },
     {
       "name": "vmware-vcenter-attack",
@@ -908,7 +1180,9 @@
         "references/source/part-002.md",
         "references/source/part-003.md"
       ],
-      "domain": "infrastructure"
+      "domain": "infrastructure",
+      "repository": "elementalsouls/Claude-BugHunter",
+      "resources": []
     },
     {
       "name": "web2-recon",
@@ -920,7 +1194,9 @@
         "references/source/part-002.md",
         "references/source/part-003.md"
       ],
-      "domain": "web"
+      "domain": "web",
+      "repository": "elementalsouls/Claude-BugHunter",
+      "resources": []
     },
     {
       "name": "web3-audit",
@@ -931,7 +1207,1012 @@
         "references/source/part-001.md",
         "references/source/part-002.md"
       ],
-      "domain": "web3"
+      "domain": "web3",
+      "repository": "elementalsouls/Claude-BugHunter",
+      "resources": []
+    },
+    {
+      "name": "tob-audit-context-building",
+      "repository": "trailofbits/skills",
+      "commit": "196a9073ab10d35bacf111f945e02c00b2c6883a",
+      "license": "CC-BY-SA-4.0",
+      "domain": "source-audit",
+      "source_path": "plugins/audit-context-building/skills/audit-context-building/SKILL.md",
+      "source_sha256": "33fa693dc6e166cfa4919e4373cb6578c009d296234c2ae7cb3cd4e79b443765",
+      "source_bytes": 3991,
+      "parts": [
+        "references/source/part-001.md"
+      ],
+      "resources": [
+        {
+          "original_path": "plugins/audit-context-building/skills/audit-context-building/agents/openai.yaml",
+          "path": "references/resources/openai-f40fc2ef.yaml",
+          "sha256": "1d66ff830ff41ce751286d588a0ffeb95ed56d1b42e279fa2c8eebff10f4e59e"
+        },
+        {
+          "original_path": "plugins/audit-context-building/skills/audit-context-building/resources/ANALYSIS_FORMAT.md",
+          "path": "references/resources/ANALYSIS_FORMAT-9752a138.md",
+          "sha256": "029532945776fb0fcbc866f19cd6114fe4152cd3dea1c0f44b266ec13a2cc6e8"
+        },
+        {
+          "original_path": "plugins/audit-context-building/skills/audit-context-building/resources/DOMAIN_NOTES.md",
+          "path": "references/resources/DOMAIN_NOTES-d79b481a.md",
+          "sha256": "ca3090f7f8d18f7145b253b283f5d33c36b314cea231aae8466bf23f122e2ed1"
+        },
+        {
+          "original_path": "plugins/audit-context-building/skills/audit-context-building/resources/FUNCTION_MICRO_ANALYSIS_EXAMPLE.md",
+          "path": "references/resources/FUNCTION_MICRO_ANALYSIS_EXAMPLE-a6e86a96.md",
+          "sha256": "3351010d83b61bfb34a0359498f153817fdfa6528cead54536b06e035ff2399c"
+        }
+      ]
+    },
+    {
+      "name": "tob-differential-review",
+      "repository": "trailofbits/skills",
+      "commit": "196a9073ab10d35bacf111f945e02c00b2c6883a",
+      "license": "CC-BY-SA-4.0",
+      "domain": "source-audit",
+      "source_path": "plugins/differential-review/skills/differential-review/SKILL.md",
+      "source_sha256": "f9af6a8193fc1a9f8ca3c54bb8d19095a5f20c9472ca6d014488bbde50b67da0",
+      "source_bytes": 7439,
+      "parts": [
+        "references/source/part-001.md"
+      ],
+      "resources": [
+        {
+          "original_path": "plugins/differential-review/skills/differential-review/adversarial.md",
+          "path": "references/resources/adversarial-26fec60d.md",
+          "sha256": "3cb823f38c6e551cbcf5f72325d2bb219dacdad774072519c31d50d92db19800"
+        },
+        {
+          "original_path": "plugins/differential-review/skills/differential-review/agents/openai.yaml",
+          "path": "references/resources/openai-9a733b67.yaml",
+          "sha256": "0279d56f88dc1a04d4b1941a25fa7672912a3ceb0557b13c38d069908b30ae61"
+        },
+        {
+          "original_path": "plugins/differential-review/skills/differential-review/methodology.md",
+          "path": "references/resources/methodology-ec4826b3.md",
+          "sha256": "16b335d24cf2145e3dc4a37f50056550d29db2efa20e6df78fec95ec1e6fb0b4"
+        },
+        {
+          "original_path": "plugins/differential-review/skills/differential-review/patterns.md",
+          "path": "references/resources/patterns-4a9bf600.md",
+          "sha256": "52abb18abbc73502a3d3b2f36a7a035adc1db40fd812d1d5424cf065036a06e9"
+        },
+        {
+          "original_path": "plugins/differential-review/skills/differential-review/reporting.md",
+          "path": "references/resources/reporting-883aee02.md",
+          "sha256": "0016876dc6f158e926448bff1b6f634796757c7afe09dff177cfe30250724fc4"
+        }
+      ]
+    },
+    {
+      "name": "tob-variant-analysis",
+      "repository": "trailofbits/skills",
+      "commit": "196a9073ab10d35bacf111f945e02c00b2c6883a",
+      "license": "CC-BY-SA-4.0",
+      "domain": "source-audit",
+      "source_path": "plugins/variant-analysis/skills/variant-analysis/SKILL.md",
+      "source_sha256": "7b6b78e499bcb88d05c68254ffc91ebc28edabf4e9808adcc40e2628ebb9407e",
+      "source_bytes": 3903,
+      "parts": [
+        "references/source/part-001.md"
+      ],
+      "resources": [
+        {
+          "original_path": "plugins/variant-analysis/skills/variant-analysis/agents/openai.yaml",
+          "path": "references/resources/openai-555e44f2.yaml",
+          "sha256": "6d6b67250ba8300e79491ac12e73262f54f2bf50776276fd04607ae4e3006fde"
+        },
+        {
+          "original_path": "plugins/variant-analysis/skills/variant-analysis/references/reporting.md",
+          "path": "references/resources/reporting-52d26948.md",
+          "sha256": "07a1d8f25537ec3da44b7c6e484bf922ab2eeaee733ced6df423df7bea517906"
+        },
+        {
+          "original_path": "plugins/variant-analysis/skills/variant-analysis/references/root-cause.md",
+          "path": "references/resources/root-cause-9bf12185.md",
+          "sha256": "b4556f22adadc894b22c8df01d98bb94596d4e035386c780fbca73594014660c"
+        },
+        {
+          "original_path": "plugins/variant-analysis/skills/variant-analysis/references/searching.md",
+          "path": "references/resources/searching-70affbb7.md",
+          "sha256": "22834e63e7412220feec9bd1d4cfd9298c17679489ad66d13be450928bf5d158"
+        },
+        {
+          "original_path": "plugins/variant-analysis/skills/variant-analysis/references/triage.md",
+          "path": "references/resources/triage-90681183.md",
+          "sha256": "f1f0277096ae41641be311c783f2f7a1c677c2c6b6e8a485986d8d5ed7fa3653"
+        },
+        {
+          "original_path": "plugins/variant-analysis/skills/variant-analysis/resources/semgrep/cpp.yaml",
+          "path": "references/resources/cpp-8511ca4f.yaml",
+          "sha256": "41f034c9a5967cc3b87bf5880243ed21f633017111489ee843dd5d002271b10a"
+        },
+        {
+          "original_path": "plugins/variant-analysis/skills/variant-analysis/resources/semgrep/go.yaml",
+          "path": "references/resources/go-3082e7d6.yaml",
+          "sha256": "8a8257eb8e0a7150cb7dffa2b64813691fd560de24b0f85fa6640ec2bfc6595f"
+        },
+        {
+          "original_path": "plugins/variant-analysis/skills/variant-analysis/resources/semgrep/java.yaml",
+          "path": "references/resources/java-c77ad50e.yaml",
+          "sha256": "5be3990b052bc9ce5e1aa203d1f3c93cb3cde7d46eba463c24c661fc6b342902"
+        },
+        {
+          "original_path": "plugins/variant-analysis/skills/variant-analysis/resources/semgrep/javascript.yaml",
+          "path": "references/resources/javascript-25888c35.yaml",
+          "sha256": "2f97e3545fcac449820c2d058bcb9cc36822e238b6249efa3a5dcb4f5f576912"
+        },
+        {
+          "original_path": "plugins/variant-analysis/skills/variant-analysis/resources/semgrep/python.yaml",
+          "path": "references/resources/python-8fd4b49f.yaml",
+          "sha256": "c1ce15574569d45555d582707db030b226763d81b2d521d9e61d6067440948f2"
+        },
+        {
+          "original_path": "plugins/variant-analysis/skills/variant-analysis/resources/variant-report-template.md",
+          "path": "references/resources/variant-report-template-9d732931.md",
+          "sha256": "03333c762318a89dd819784a62695f7660713479a5009a15189314400836202f"
+        }
+      ]
+    },
+    {
+      "name": "tob-fp-check",
+      "repository": "trailofbits/skills",
+      "commit": "196a9073ab10d35bacf111f945e02c00b2c6883a",
+      "license": "CC-BY-SA-4.0",
+      "domain": "source-audit",
+      "source_path": "plugins/fp-check/skills/fp-check/SKILL.md",
+      "source_sha256": "129223b79b8cb1e7c289c90cbe4ba288d9b210e318a0d1464f319e30329481b3",
+      "source_bytes": 6747,
+      "parts": [
+        "references/source/part-001.md"
+      ],
+      "resources": [
+        {
+          "original_path": "plugins/fp-check/skills/fp-check/agents/openai.yaml",
+          "path": "references/resources/openai-f9e71d48.yaml",
+          "sha256": "7c0420b00c25c4d1ab70497fbacd47e6687d9310d1ede4d11c285d3a0c7fc309"
+        },
+        {
+          "original_path": "plugins/fp-check/skills/fp-check/references/bug-class-verification.md",
+          "path": "references/resources/bug-class-verification-c3648a57.md",
+          "sha256": "b687b0fddb945354175b653a86653087110717ffe21f0bb6b8ce95535643fdde"
+        },
+        {
+          "original_path": "plugins/fp-check/skills/fp-check/references/deep-verification.md",
+          "path": "references/resources/deep-verification-0162c5ff.md",
+          "sha256": "653ee21c3ab73f8ca6aa0a7c8e51a9195c90bcfa76533cb966c41d16baa52ffa"
+        },
+        {
+          "original_path": "plugins/fp-check/skills/fp-check/references/evidence-templates.md",
+          "path": "references/resources/evidence-templates-4af389d6.md",
+          "sha256": "340346b9c6b3b43aa7edc71ff09351c910bc8aefec62647d2284bdf637a59e3d"
+        },
+        {
+          "original_path": "plugins/fp-check/skills/fp-check/references/false-positive-patterns.md",
+          "path": "references/resources/false-positive-patterns-46fee38b.md",
+          "sha256": "868c4e3f794c95a11c177ff4999c30eb71ebafcbc0e30ab826761b0d17b17a7e"
+        },
+        {
+          "original_path": "plugins/fp-check/skills/fp-check/references/gate-reviews.md",
+          "path": "references/resources/gate-reviews-6b18aade.md",
+          "sha256": "de4fd3680496b6f622b25dd5d8459eee1fe95e2cf61aa533c5ff86c548d6acc9"
+        },
+        {
+          "original_path": "plugins/fp-check/skills/fp-check/references/standard-verification.md",
+          "path": "references/resources/standard-verification-e1d4db39.md",
+          "sha256": "09032334d472b0fd796fc13f6d95cf6f0ae98cce34f1aa8dbd0c3fdce2854710"
+        }
+      ]
+    },
+    {
+      "name": "tob-property-based-testing",
+      "repository": "trailofbits/skills",
+      "commit": "196a9073ab10d35bacf111f945e02c00b2c6883a",
+      "license": "CC-BY-SA-4.0",
+      "domain": "source-audit",
+      "source_path": "plugins/property-based-testing/skills/property-based-testing/SKILL.md",
+      "source_sha256": "9448cacb65c6237a7c22dc59602667177ecae405524079ae9ff92240590b995a",
+      "source_bytes": 4306,
+      "parts": [
+        "references/source/part-001.md"
+      ],
+      "resources": [
+        {
+          "original_path": "plugins/property-based-testing/skills/property-based-testing/README.md",
+          "path": "references/resources/README-1d63581a.md",
+          "sha256": "ffbe30eec09cc64fb1eae836b07ca1d82939bda3f1e6f0dceadcdd78793a3112"
+        },
+        {
+          "original_path": "plugins/property-based-testing/skills/property-based-testing/agents/openai.yaml",
+          "path": "references/resources/openai-10866985.yaml",
+          "sha256": "51d635deefa254d8cdf6dc56450851b6ec9545cd37f88a4eb4035cf3f2262fff"
+        },
+        {
+          "original_path": "plugins/property-based-testing/skills/property-based-testing/references/generating.md",
+          "path": "references/resources/generating-827e401f.md",
+          "sha256": "c0e72dfc89babe3c32de718b81b94044362c85e776d7475e950dfeaab78bb58e"
+        },
+        {
+          "original_path": "plugins/property-based-testing/skills/property-based-testing/references/interpreting-failures.md",
+          "path": "references/resources/interpreting-failures-aa5e871f.md",
+          "sha256": "dbae7db8773712ba03268a3d56ea5aa6720af0650a5189580bfd88aa2edc3f9a"
+        },
+        {
+          "original_path": "plugins/property-based-testing/skills/property-based-testing/references/libraries.md",
+          "path": "references/resources/libraries-b5431936.md",
+          "sha256": "f7218acf8e668130ef3048983472579d04e12030c5401926f666363e5f69c686"
+        },
+        {
+          "original_path": "plugins/property-based-testing/skills/property-based-testing/references/refactoring.md",
+          "path": "references/resources/refactoring-d24ff24c.md",
+          "sha256": "6eb5c206f575704791f089608bb06e41d6eed91b9d3c7fb27912f969aed07a18"
+        },
+        {
+          "original_path": "plugins/property-based-testing/skills/property-based-testing/references/reviewing.md",
+          "path": "references/resources/reviewing-05e35640.md",
+          "sha256": "110b08118a1e7b1a2566def6e9d2a0bf43fc2deefce857d2ce3b4382b07bc774"
+        }
+      ]
+    },
+    {
+      "name": "tob-sharp-edges",
+      "repository": "trailofbits/skills",
+      "commit": "196a9073ab10d35bacf111f945e02c00b2c6883a",
+      "license": "CC-BY-SA-4.0",
+      "domain": "source-audit",
+      "source_path": "plugins/sharp-edges/skills/sharp-edges/SKILL.md",
+      "source_sha256": "3b69a709c2f8f0cfcf57d40a3186e166f307865cc8ed924be4098e549a121e9c",
+      "source_bytes": 11814,
+      "parts": [
+        "references/source/part-001.md"
+      ],
+      "resources": [
+        {
+          "original_path": "plugins/sharp-edges/skills/sharp-edges/agents/openai.yaml",
+          "path": "references/resources/openai-ddeedb02.yaml",
+          "sha256": "d18c31ffb600df69db714161add9a1fe1dca38011b52a0c8926d4d4d3fb1ea4f"
+        },
+        {
+          "original_path": "plugins/sharp-edges/skills/sharp-edges/references/auth-patterns.md",
+          "path": "references/resources/auth-patterns-9c031019.md",
+          "sha256": "1fbf526ca1db7204f9ebb1bf4eb3c48c544676623d23e5d28e01f6f63c355be2"
+        },
+        {
+          "original_path": "plugins/sharp-edges/skills/sharp-edges/references/case-studies.md",
+          "path": "references/resources/case-studies-db1592c8.md",
+          "sha256": "2e81a320728b4597bf84c490176d5bf212f1e6ba6f87aafba61ad1734de35332"
+        },
+        {
+          "original_path": "plugins/sharp-edges/skills/sharp-edges/references/config-patterns.md",
+          "path": "references/resources/config-patterns-ced9c635.md",
+          "sha256": "1d99f2716f7bef18efe71015ce0c56e0f4961c042faa503d796d6d4d1626fdc6"
+        },
+        {
+          "original_path": "plugins/sharp-edges/skills/sharp-edges/references/crypto-apis.md",
+          "path": "references/resources/crypto-apis-1ad6b338.md",
+          "sha256": "8baddc83a1f964d6d8b15678d60a37c93029c18dc162bd7c00895e585ff1a825"
+        },
+        {
+          "original_path": "plugins/sharp-edges/skills/sharp-edges/references/lang-c.md",
+          "path": "references/resources/lang-c-e56c4fe0.md",
+          "sha256": "d077d711c73749c924eae81c06018b14bbf1ec9b93d71723c472b43df5d7d5ae"
+        },
+        {
+          "original_path": "plugins/sharp-edges/skills/sharp-edges/references/lang-csharp.md",
+          "path": "references/resources/lang-csharp-13377000.md",
+          "sha256": "8fa9e93d36c0e1397b7ca81307163370fc43cf700215b7c6d7aa1b09fdb91fb4"
+        },
+        {
+          "original_path": "plugins/sharp-edges/skills/sharp-edges/references/lang-go.md",
+          "path": "references/resources/lang-go-d3fcbe23.md",
+          "sha256": "839c0e7b4e3fa2f3b37c651e926aa59d69d20bfef5e67f569eedacf11354844d"
+        },
+        {
+          "original_path": "plugins/sharp-edges/skills/sharp-edges/references/lang-java.md",
+          "path": "references/resources/lang-java-f245081b.md",
+          "sha256": "3b93b6049f7e0e356a1ffebc0b4642f3cef315d90be45b63e15c8c4814f9ebeb"
+        },
+        {
+          "original_path": "plugins/sharp-edges/skills/sharp-edges/references/lang-javascript.md",
+          "path": "references/resources/lang-javascript-27319ea1.md",
+          "sha256": "cf72f55d31318666942a8d1d64340befc3c4e7223afc2ca196e6a776ffa4c895"
+        },
+        {
+          "original_path": "plugins/sharp-edges/skills/sharp-edges/references/lang-kotlin.md",
+          "path": "references/resources/lang-kotlin-3387e838.md",
+          "sha256": "c891148c10a4941c3396416a10ac64512eb3a9e13ea5eeaec3902da4b51501dd"
+        },
+        {
+          "original_path": "plugins/sharp-edges/skills/sharp-edges/references/lang-php.md",
+          "path": "references/resources/lang-php-677dc587.md",
+          "sha256": "7960d9773874cf06c5b470a5ca3ab406d896e66b71e713d809bc1ecfcab63485"
+        },
+        {
+          "original_path": "plugins/sharp-edges/skills/sharp-edges/references/lang-python.md",
+          "path": "references/resources/lang-python-221972eb.md",
+          "sha256": "36543becc25b4e3f41eaedcab62e9b204657e6742b8ac95e405bcd040d33bf03"
+        },
+        {
+          "original_path": "plugins/sharp-edges/skills/sharp-edges/references/lang-ruby.md",
+          "path": "references/resources/lang-ruby-0e4285d4.md",
+          "sha256": "d9ba749caaccb8a3bb39e2199b2062c0957cf48739218ba8022d49be5cba2088"
+        },
+        {
+          "original_path": "plugins/sharp-edges/skills/sharp-edges/references/lang-rust.md",
+          "path": "references/resources/lang-rust-a1bae3e0.md",
+          "sha256": "3d14993ea70b2b2df3fc0f388cbd1631470895c27ccbd9d764296d1da8f5b6ee"
+        },
+        {
+          "original_path": "plugins/sharp-edges/skills/sharp-edges/references/lang-swift.md",
+          "path": "references/resources/lang-swift-6013e02e.md",
+          "sha256": "a64ab8692db0f3e43526088c63c7fdcb7354d1b24e6fe7ca759aea3260890e04"
+        },
+        {
+          "original_path": "plugins/sharp-edges/skills/sharp-edges/references/language-specific.md",
+          "path": "references/resources/language-specific-556a6a46.md",
+          "sha256": "4522b4a37cfd7d3aa689209dfd4569f3b39074bd1f5987a36a6e819f501141b6"
+        }
+      ]
+    },
+    {
+      "name": "tob-post-patch-validation",
+      "repository": "trailofbits/skills",
+      "commit": "196a9073ab10d35bacf111f945e02c00b2c6883a",
+      "license": "CC-BY-SA-4.0",
+      "domain": "source-audit",
+      "source_path": "plugins/post-patch-validation/skills/post-patch-validation/SKILL.md",
+      "source_sha256": "33b604f4d7d62eab393d710edb98b18505fcbe079c07c9428daa018f29439b54",
+      "source_bytes": 15336,
+      "parts": [
+        "references/source/part-001.md",
+        "references/source/part-002.md"
+      ],
+      "resources": [
+        {
+          "original_path": "plugins/post-patch-validation/skills/post-patch-validation/agents/openai.yaml",
+          "path": "references/resources/openai-408ceea0.yaml",
+          "sha256": "26b1a313e35f8d0e585a01f4922baac69c57d3f8364db2fce853e81465c1aed2"
+        },
+        {
+          "original_path": "plugins/post-patch-validation/skills/post-patch-validation/references/evidence-model.md",
+          "path": "references/resources/evidence-model-6740c2f8.md",
+          "sha256": "450175cb31b9d256c5783627bb7a708a9630f71eb5053fa8035f0daedfa9b7f1"
+        },
+        {
+          "original_path": "plugins/post-patch-validation/skills/post-patch-validation/scripts/post_patch_validation.py",
+          "path": "references/resources/post_patch_validation-05cf2a23.py",
+          "sha256": "4f3e0d4c8557d8632ea998e634fc6bd18a932ecabb94ceba8c51045a795decf3"
+        },
+        {
+          "original_path": "plugins/post-patch-validation/skills/post-patch-validation/scripts/pyproject.toml",
+          "path": "references/resources/pyproject-80f3fb94.toml",
+          "sha256": "81c10874ac5fd399c479b31a3c13713a4608138caad1ef61161ba139643ec02b"
+        }
+      ]
+    },
+    {
+      "name": "tob-codeql",
+      "repository": "trailofbits/skills",
+      "commit": "196a9073ab10d35bacf111f945e02c00b2c6883a",
+      "license": "CC-BY-SA-4.0",
+      "domain": "source-audit",
+      "source_path": "plugins/static-analysis/skills/codeql/SKILL.md",
+      "source_sha256": "1a6d919ff80f83b262daf650552af6eb6d2c32b19d0c529b70efe0c116b675cf",
+      "source_bytes": 18600,
+      "parts": [
+        "references/source/part-001.md",
+        "references/source/part-002.md"
+      ],
+      "resources": [
+        {
+          "original_path": "plugins/static-analysis/skills/codeql/agents/openai.yaml",
+          "path": "references/resources/openai-328addfb.yaml",
+          "sha256": "c6efac43fae29e05e5ae324212fab758247aae62701c45e906ea03d7c3eef8ef"
+        },
+        {
+          "original_path": "plugins/static-analysis/skills/codeql/references/build-fixes.md",
+          "path": "references/resources/build-fixes-a1840558.md",
+          "sha256": "e4af17ecbe5a6784e3c011fec1f093ce25e5c852cd92be97caaeaea0be10ca1a"
+        },
+        {
+          "original_path": "plugins/static-analysis/skills/codeql/references/diagnostic-query-templates.md",
+          "path": "references/resources/diagnostic-query-templates-4f35d953.md",
+          "sha256": "c27a979094f8de6d1d341a838de52952a98385ff75c9439a7e76ba3bb3fbe662"
+        },
+        {
+          "original_path": "plugins/static-analysis/skills/codeql/references/extension-yaml-format.md",
+          "path": "references/resources/extension-yaml-format-ce80ff13.md",
+          "sha256": "c98903da4f21fd94816c520f6fdaba8d12e08b4bd55f85233c487e3baf39a1a6"
+        },
+        {
+          "original_path": "plugins/static-analysis/skills/codeql/references/important-only-suite.md",
+          "path": "references/resources/important-only-suite-df8b2689.md",
+          "sha256": "9f2fbb57b0e02fe964ad268b11ad88c9598b38314fc008016caa615cf303b3a5"
+        },
+        {
+          "original_path": "plugins/static-analysis/skills/codeql/references/language-details.md",
+          "path": "references/resources/language-details-e5afffdc.md",
+          "sha256": "f0857914eeabfb96929c2d1a8f086e92c0a3973cc2ac8460f371fedc2d023818"
+        },
+        {
+          "original_path": "plugins/static-analysis/skills/codeql/references/macos-arm64e-workaround.md",
+          "path": "references/resources/macos-arm64e-workaround-e3e8e63d.md",
+          "sha256": "72d7c9fc2be8368968516857fe4e32211473b92cc8bc3ef1d28530aaf744d1fe"
+        },
+        {
+          "original_path": "plugins/static-analysis/skills/codeql/references/performance-tuning.md",
+          "path": "references/resources/performance-tuning-d3de22de.md",
+          "sha256": "536473b91e8574c18a3a943df2e4328615bbabbd899c76827d345ff7be986b7d"
+        },
+        {
+          "original_path": "plugins/static-analysis/skills/codeql/references/quality-assessment.md",
+          "path": "references/resources/quality-assessment-2b2ca255.md",
+          "sha256": "2acbb61d487211a0d6342ef86f774de3d4e05496185d337e09cb39810bcae08a"
+        },
+        {
+          "original_path": "plugins/static-analysis/skills/codeql/references/ruleset-catalog.md",
+          "path": "references/resources/ruleset-catalog-e757558d.md",
+          "sha256": "2b139ae593865548a596fb5b78694cb09d4a1959beb5225a5d8a914155a72165"
+        },
+        {
+          "original_path": "plugins/static-analysis/skills/codeql/references/run-all-suite.md",
+          "path": "references/resources/run-all-suite-6f097bb0.md",
+          "sha256": "bbac653d6e8ea115fa7df47307729745157bb60868939a71167c30cc18dcffb6"
+        },
+        {
+          "original_path": "plugins/static-analysis/skills/codeql/references/sarif-processing.md",
+          "path": "references/resources/sarif-processing-90897d62.md",
+          "sha256": "abde04ca479a372ed134150cd9cd1fd2b45cd7b4b45386034a2b3f4d415f6f9b"
+        },
+        {
+          "original_path": "plugins/static-analysis/skills/codeql/references/threat-models.md",
+          "path": "references/resources/threat-models-b329a196.md",
+          "sha256": "fd4252f0fc71734ab756ff51bead1b894397bf67382b2337cbe0b0de4672cefd"
+        },
+        {
+          "original_path": "plugins/static-analysis/skills/codeql/scripts/build_log.sh",
+          "path": "references/resources/build_log-5ff0d820.sh",
+          "sha256": "83c98d08c85a96b0b46246c14f3ffbe61370f5d184338455c6c288ddcf8df5de"
+        },
+        {
+          "original_path": "plugins/static-analysis/skills/codeql/scripts/check_db_quality.py",
+          "path": "references/resources/check_db_quality-d776a82d.py",
+          "sha256": "fca99a149eb4689730b7d3a3314527a5716823fb5f19b6b79114f4949b726c36"
+        },
+        {
+          "original_path": "plugins/static-analysis/skills/codeql/scripts/find_databases.sh",
+          "path": "references/resources/find_databases-7ffb3aa6.sh",
+          "sha256": "a56995c048b322bce45baf4482388a3cdf78dd59d562eca39e169c065f7f9b18"
+        },
+        {
+          "original_path": "plugins/static-analysis/skills/codeql/scripts/generate_suite.sh",
+          "path": "references/resources/generate_suite-21cd5600.sh",
+          "sha256": "489516c52155c2061ec2a53d8190ebe474f4bdcb53ddc53b1216dc72ff7b1d9f"
+        },
+        {
+          "original_path": "plugins/static-analysis/skills/codeql/scripts/pyproject.toml",
+          "path": "references/resources/pyproject-3b9ec62c.toml",
+          "sha256": "c78fce8eeb7d91895dfc44296bdf547bcf77a156c8c057ae5238032883dfa41b"
+        },
+        {
+          "original_path": "plugins/static-analysis/skills/codeql/scripts/test_build_log.py",
+          "path": "references/resources/test_build_log-414d8d0d.py",
+          "sha256": "3d58186d066d0ebf8117f89dfb03d49a8db8907e43cb013bd51b7669aa478f2d"
+        },
+        {
+          "original_path": "plugins/static-analysis/skills/codeql/scripts/test_build_mode_claims.py",
+          "path": "references/resources/test_build_mode_claims-01e374c4.py",
+          "sha256": "eeddedd49a2aa33790425f828c808a0504fab66a635c7902878cac2a292db89e"
+        },
+        {
+          "original_path": "plugins/static-analysis/skills/codeql/scripts/test_check_db_quality.py",
+          "path": "references/resources/test_check_db_quality-dba679df.py",
+          "sha256": "842c78079bb0a033f7e3ec0d2608ac5913906c87e96132e85fb38577eb170c29"
+        },
+        {
+          "original_path": "plugins/static-analysis/skills/codeql/scripts/test_find_databases.py",
+          "path": "references/resources/test_find_databases-2c151f45.py",
+          "sha256": "eb9895c35f94ccb334997b296774dc36c5997ce520acb606bfd83b0934d4982a"
+        },
+        {
+          "original_path": "plugins/static-analysis/skills/codeql/scripts/test_generation_scripts.py",
+          "path": "references/resources/test_generation_scripts-6d6a6c1c.py",
+          "sha256": "9b092f2c0ebf630f21276214dc05b72b681a5c3e5e26816621e028d880cf2feb"
+        },
+        {
+          "original_path": "plugins/static-analysis/skills/codeql/scripts/test_script_flags.py",
+          "path": "references/resources/test_script_flags-5a280b90.py",
+          "sha256": "7aa9ca403051f4bd7690ee4ce46b3d9e16050119a24b4eb2858653e489c7edeb"
+        },
+        {
+          "original_path": "plugins/static-analysis/skills/codeql/scripts/test_section_pointers.py",
+          "path": "references/resources/test_section_pointers-54a15391.py",
+          "sha256": "46aa000803005d5e3328b4c028b3431f67c7105997bddd15aa361a3e2511695c"
+        },
+        {
+          "original_path": "plugins/static-analysis/skills/codeql/scripts/test_shell_blocks.py",
+          "path": "references/resources/test_shell_blocks-29bcbe87.py",
+          "sha256": "bf800714b9bee72292d74ac0c80acd47c00e6bb7e2624731e8b30a82c840358e"
+        },
+        {
+          "original_path": "plugins/static-analysis/skills/codeql/scripts/test_suite_templates.py",
+          "path": "references/resources/test_suite_templates-bcddc22d.py",
+          "sha256": "94028929d16a3bbcdcc4b92b5f32bda396360cbbb34198c4f2405b3397957d5d"
+        },
+        {
+          "original_path": "plugins/static-analysis/skills/codeql/scripts/test_verify_query_suite.py",
+          "path": "references/resources/test_verify_query_suite-83f183c0.py",
+          "sha256": "21089b2b06407c6dcf43ff2bf44644b64ad4fd028713eadeafb92e8db8d5732d"
+        },
+        {
+          "original_path": "plugins/static-analysis/skills/codeql/scripts/verify_query_suite.py",
+          "path": "references/resources/verify_query_suite-f4e81d4d.py",
+          "sha256": "ad1bb120201c9af5ae199d3d36a727ba12d897162f817045e8a8006e691154f8"
+        },
+        {
+          "original_path": "plugins/static-analysis/skills/codeql/workflows/build-database.md",
+          "path": "references/resources/build-database-704b4162.md",
+          "sha256": "06794bb67182303b0c81d30b3772531537d9f986b7b2cbe2a9ffa4b4f3e230ba"
+        },
+        {
+          "original_path": "plugins/static-analysis/skills/codeql/workflows/create-data-extensions.md",
+          "path": "references/resources/create-data-extensions-1ff43a5e.md",
+          "sha256": "f3643e4916e7586c7738c14f781e3919bce35129d75beb00812b963efbbc4673"
+        },
+        {
+          "original_path": "plugins/static-analysis/skills/codeql/workflows/run-analysis.md",
+          "path": "references/resources/run-analysis-21b25a4b.md",
+          "sha256": "83b0e0bccdb7f9f3962022b4477bcc888a6728eebcd25495378a860da72930c6"
+        }
+      ]
+    },
+    {
+      "name": "tob-semgrep",
+      "repository": "trailofbits/skills",
+      "commit": "196a9073ab10d35bacf111f945e02c00b2c6883a",
+      "license": "CC-BY-SA-4.0",
+      "domain": "source-audit",
+      "source_path": "plugins/static-analysis/skills/semgrep/SKILL.md",
+      "source_sha256": "52162605593f871cf45f48f9cf00b7c2d7e0759ccb7507981088442b7cc5d76c",
+      "source_bytes": 15678,
+      "parts": [
+        "references/source/part-001.md",
+        "references/source/part-002.md"
+      ],
+      "resources": [
+        {
+          "original_path": "plugins/static-analysis/skills/semgrep/agents/openai.yaml",
+          "path": "references/resources/openai-3a6446f7.yaml",
+          "sha256": "b200a52900687f8176cb5d8230a29e5e80c8317337efcdcf87754e892129cd89"
+        },
+        {
+          "original_path": "plugins/static-analysis/skills/semgrep/references/rulesets.md",
+          "path": "references/resources/rulesets-5ada57bc.md",
+          "sha256": "e641bf7b2f32cd81b2623759f72a560dd96f6747f1295157f2984fe8ebac3f74"
+        },
+        {
+          "original_path": "plugins/static-analysis/skills/semgrep/references/scan-modes.md",
+          "path": "references/resources/scan-modes-7a24aa1d.md",
+          "sha256": "99ed0ffb9e9ee68bcb175da469f1310f28f96e356c69c65918a0afc430027d3d"
+        },
+        {
+          "original_path": "plugins/static-analysis/skills/semgrep/scripts/merge_sarif.py",
+          "path": "references/resources/merge_sarif-87acd549.py",
+          "sha256": "8b6094e18a0e4d36250c72c81903edac914552df7eb2a7eebd1ac449d105f7ba"
+        },
+        {
+          "original_path": "plugins/static-analysis/skills/semgrep/scripts/run-scans.sh",
+          "path": "references/resources/run-scans-c709647a.sh",
+          "sha256": "ac3d815dbd5cdfa0419596411058378ab659bd243c7dc87495114e773aa40347"
+        },
+        {
+          "original_path": "plugins/static-analysis/skills/semgrep/scripts/test_merge_sarif.py",
+          "path": "references/resources/test_merge_sarif-1a9d56a3.py",
+          "sha256": "8f235bface6ff37f813c1a44b2a6c2edf273cd548b95b770c362f0a443473c75"
+        },
+        {
+          "original_path": "plugins/static-analysis/skills/semgrep/workflows/scan-workflow.md",
+          "path": "references/resources/scan-workflow-1dd148cb.md",
+          "sha256": "ddb630d34a51a749157140d71fd05044b09301352126f2c169a3119d5eb1d1a4"
+        }
+      ]
+    },
+    {
+      "name": "tob-sarif-parsing",
+      "repository": "trailofbits/skills",
+      "commit": "196a9073ab10d35bacf111f945e02c00b2c6883a",
+      "license": "CC-BY-SA-4.0",
+      "domain": "source-audit",
+      "source_path": "plugins/static-analysis/skills/sarif-parsing/SKILL.md",
+      "source_sha256": "cc5f008f40ffb8a1ae03ebd32d7234de43e828293955a0bc251b76ba249554fa",
+      "source_bytes": 17925,
+      "parts": [
+        "references/source/part-001.md",
+        "references/source/part-002.md"
+      ],
+      "resources": [
+        {
+          "original_path": "plugins/static-analysis/skills/sarif-parsing/agents/openai.yaml",
+          "path": "references/resources/openai-28ed7167.yaml",
+          "sha256": "6385b46a44aad5b114744dbc2055ce3f6456c0e822b92a7a6c6870f2a248014e"
+        },
+        {
+          "original_path": "plugins/static-analysis/skills/sarif-parsing/resources/jq-queries.md",
+          "path": "references/resources/jq-queries-c8ab4f66.md",
+          "sha256": "f44ec4e219c93504ec69fdeb2c60668ee3934585e5565fffdaa43f6b224b5d6a"
+        },
+        {
+          "original_path": "plugins/static-analysis/skills/sarif-parsing/resources/sarif_helpers.py",
+          "path": "references/resources/sarif_helpers-d503f1d9.py",
+          "sha256": "06d8e63849bd2b93baf31b23a33550447eed2ac457c2687f173933039e5ad247"
+        },
+        {
+          "original_path": "plugins/static-analysis/skills/sarif-parsing/resources/test_sarif_helpers.py",
+          "path": "references/resources/test_sarif_helpers-2de9b353.py",
+          "sha256": "5efc4e50f3dbd81ea223049b1892653a46bce0c273904d0b04e43e449343fe17"
+        }
+      ]
+    },
+    {
+      "name": "tob-harness-writing",
+      "repository": "trailofbits/skills",
+      "commit": "196a9073ab10d35bacf111f945e02c00b2c6883a",
+      "license": "CC-BY-SA-4.0",
+      "domain": "source-audit",
+      "source_path": "plugins/testing-handbook-skills/skills/harness-writing/SKILL.md",
+      "source_sha256": "8efda12f4ab61a7eef4daae88affc7649695d8db5fb2c2a33a78dab2a3fe36c0",
+      "source_bytes": 21244,
+      "parts": [
+        "references/source/part-001.md",
+        "references/source/part-002.md"
+      ],
+      "resources": [
+        {
+          "original_path": "plugins/testing-handbook-skills/skills/harness-writing/agents/openai.yaml",
+          "path": "references/resources/openai-3c414dc6.yaml",
+          "sha256": "ec1c365b051bfbcca2f3495c8eab440939d890064f6e20d51d4650edd649723c"
+        }
+      ]
+    },
+    {
+      "name": "tob-coverage-analysis",
+      "repository": "trailofbits/skills",
+      "commit": "196a9073ab10d35bacf111f945e02c00b2c6883a",
+      "license": "CC-BY-SA-4.0",
+      "domain": "source-audit",
+      "source_path": "plugins/testing-handbook-skills/skills/coverage-analysis/SKILL.md",
+      "source_sha256": "9f71cfaffec44f159aa333924a25cdbe3eebd221cc7c0b0175fb93794d3ecacc",
+      "source_bytes": 21004,
+      "parts": [
+        "references/source/part-001.md",
+        "references/source/part-002.md"
+      ],
+      "resources": [
+        {
+          "original_path": "plugins/testing-handbook-skills/skills/coverage-analysis/agents/openai.yaml",
+          "path": "references/resources/openai-290cf4de.yaml",
+          "sha256": "8d2c04a218973d10ece0de787836ade740f6c6a72a5dbbe471c472e58912e72a"
+        }
+      ]
+    },
+    {
+      "name": "cf-source-security-audit",
+      "repository": "cloudflare/security-audit-skill",
+      "commit": "c1c8a8c1471069fb0e188eeaff69b8e8db6564a8",
+      "license": "MIT",
+      "domain": "source-audit",
+      "source_path": "skills/security-audit/SKILL.md",
+      "source_sha256": "5e3e96a1e438d8f35fef0a1e38f02d4f00e2bdf910401b7dfe00e6779c6dac85",
+      "source_bytes": 22026,
+      "parts": [
+        "references/source/part-001.md",
+        "references/source/part-002.md"
+      ],
+      "resources": [
+        {
+          "original_path": "skills/security-audit/AI-AND-LLM.md",
+          "path": "references/resources/AI-AND-LLM-1600c568.md",
+          "sha256": "7335a95c43554eadefcf03ece639291bb0e038c398a179299e3887ffe06bd2ef"
+        },
+        {
+          "original_path": "skills/security-audit/ATTACK-CLASSES.md",
+          "path": "references/resources/ATTACK-CLASSES-be70b800.md",
+          "sha256": "3ee4f00c6e8c9dcf6dd02dd5ac2a4ceb322e2085f3e9fbe79cf0c6330bc7ef83"
+        },
+        {
+          "original_path": "skills/security-audit/CLIENT-SIDE.md",
+          "path": "references/resources/CLIENT-SIDE-7976ab46.md",
+          "sha256": "613f6b98f86083e045525c5b60154ffdab122bac35f1e05eb17488e6e453370c"
+        },
+        {
+          "original_path": "skills/security-audit/CLOUD-AND-DEPLOYMENT.md",
+          "path": "references/resources/CLOUD-AND-DEPLOYMENT-f24a2217.md",
+          "sha256": "3c80f3088be22345e07b057c056d6ed99fe2b0304f794398964f7ccd5a496ca3"
+        },
+        {
+          "original_path": "skills/security-audit/DATA-ISOLATION-AND-LIFECYCLE.md",
+          "path": "references/resources/DATA-ISOLATION-AND-LIFECYCLE-9f5431a8.md",
+          "sha256": "307dcb3e24d292715c4a041190e7bb135646a37eb6187619ae01d000a634a4ad"
+        },
+        {
+          "original_path": "skills/security-audit/DESKTOP-MOBILE-AND-LOCAL-IPC.md",
+          "path": "references/resources/DESKTOP-MOBILE-AND-LOCAL-IPC-44dfb277.md",
+          "sha256": "58eae8ee0ca6a46611c501ec5a3ab47fdff88dd7db0d8d74789bbf8bb19d8cb2"
+        },
+        {
+          "original_path": "skills/security-audit/HUNTING.md",
+          "path": "references/resources/HUNTING-c5f529ee.md",
+          "sha256": "71c121decea1322c47c718f6e110f1a892980bb4266bd7ac55ef043a213ade09"
+        },
+        {
+          "original_path": "skills/security-audit/MEMORY-SAFETY-AND-BINARY.md",
+          "path": "references/resources/MEMORY-SAFETY-AND-BINARY-a7a44a2f.md",
+          "sha256": "7c8b0dccfb35315cca2455509674d49632b2fe37e1f3aac16c1a496a7e9924a7"
+        },
+        {
+          "original_path": "skills/security-audit/PROTOCOLS-RPC-AND-MESSAGING.md",
+          "path": "references/resources/PROTOCOLS-RPC-AND-MESSAGING-f2ae28d6.md",
+          "sha256": "8b73816fa5b3697c9c40977f0c836b40f01d6e81929ff2720fe83ce089e9a619"
+        },
+        {
+          "original_path": "skills/security-audit/RECONNAISSANCE.md",
+          "path": "references/resources/RECONNAISSANCE-18a3ba7b.md",
+          "sha256": "02ca887aca84de8ae137f1891bd2f0a54f28d3fa6da92a27f54734382b3381a2"
+        },
+        {
+          "original_path": "skills/security-audit/RESOURCE-EXHAUSTION-AND-AVAILABILITY.md",
+          "path": "references/resources/RESOURCE-EXHAUSTION-AND-AVAILABILITY-d7f6021b.md",
+          "sha256": "4326fab5c92a0b4c420a70196254040105cd794026562130b59bf1a6db3e4baa"
+        },
+        {
+          "original_path": "skills/security-audit/SUPPLY-CHAIN-AND-RELEASE.md",
+          "path": "references/resources/SUPPLY-CHAIN-AND-RELEASE-260f96d5.md",
+          "sha256": "f372e919940e335468ba1ae09f99026c3986a345f7fe26f8068f132e199f52a5"
+        },
+        {
+          "original_path": "skills/security-audit/VALIDATION-AND-REPORTING.md",
+          "path": "references/resources/VALIDATION-AND-REPORTING-66ca9317.md",
+          "sha256": "b892470cb89bb31f33403e050d4bdfbe2cdaef940ade1496fa65e32b2e129449"
+        },
+        {
+          "original_path": "skills/security-audit/WEB-PROTOCOL-AND-AUTH.md",
+          "path": "references/resources/WEB-PROTOCOL-AND-AUTH-7a631c85.md",
+          "sha256": "4f3066dffa23c5635859187be9b96c32f2aff29a688186b91ff0c63e47d62b5c"
+        },
+        {
+          "original_path": "skills/security-audit/report-schema.json",
+          "path": "references/resources/report-schema-8ab406e8.json",
+          "sha256": "6575c9de4a62255699ea052ebf9a49ebfb373a32891bcd89af6f55cc84b35519"
+        },
+        {
+          "original_path": "skills/security-audit/validate-coverage-ledger.cjs",
+          "path": "references/resources/validate-coverage-ledger-b7d4d53c.cjs",
+          "sha256": "2eb280bd2e33c002916f86db9b29f9edfedb6454e5db973c766290465b868ac8"
+        },
+        {
+          "original_path": "skills/security-audit/validate-coverage-ledger.test.cjs",
+          "path": "references/resources/validate-coverage-ledger.test-2921e31c.cjs",
+          "sha256": "cfb9df26b03469a4279a70e7664a2a5434dd6f8c2c204e91f9b0aeb9dd71e648"
+        },
+        {
+          "original_path": "skills/security-audit/validate-findings.cjs",
+          "path": "references/resources/validate-findings-db8d964f.cjs",
+          "sha256": "e85f232e36bfac0f866f244da50376692d6b45c690beadcb00608b0e6c8b5283"
+        },
+        {
+          "original_path": "skills/security-audit/validate-findings.test.cjs",
+          "path": "references/resources/validate-findings.test-841e279d.cjs",
+          "sha256": "b92001117a92c4161d43777a0ba2fa182a8a4d97f2304cc8c0cee5331497b73b"
+        }
+      ]
+    },
+    {
+      "name": "uc-presigned-url-scope",
+      "repository": "UnboundCompute/security-agent-skills",
+      "commit": "31e9b0cb667097de0845293c5104c5a21a60d0ae",
+      "license": "MIT",
+      "domain": "web",
+      "source_path": "skills/auditing-presigned-url-scope-abuse/SKILL.md",
+      "source_sha256": "c41e3ab3b292bfcca4b4c13dae4ef56766136b797611bf6dc4dafbc01b23e317",
+      "source_bytes": 9108,
+      "parts": [
+        "references/source/part-001.md"
+      ],
+      "resources": [
+        {
+          "original_path": "FINDING-SCHEMA.md",
+          "path": "references/resources/FINDING-SCHEMA-fec5054f.md",
+          "sha256": "543b17a8d99b62f4e789c26978e01d653c4085243c1f7920f1f7371c985d61b2"
+        }
+      ]
+    },
+    {
+      "name": "uc-webhook-trust",
+      "repository": "UnboundCompute/security-agent-skills",
+      "commit": "31e9b0cb667097de0845293c5104c5a21a60d0ae",
+      "license": "MIT",
+      "domain": "web",
+      "source_path": "skills/auditing-webhook-authenticity-and-callback-trust/SKILL.md",
+      "source_sha256": "2ea27fb5cabddf798ac3d2ca9de8b0180278e1dbd02339ee49ef75a4bca89909",
+      "source_bytes": 10003,
+      "parts": [
+        "references/source/part-001.md"
+      ],
+      "resources": [
+        {
+          "original_path": "FINDING-SCHEMA.md",
+          "path": "references/resources/FINDING-SCHEMA-fec5054f.md",
+          "sha256": "543b17a8d99b62f4e789c26978e01d653c4085243c1f7920f1f7371c985d61b2"
+        }
+      ]
+    },
+    {
+      "name": "uc-payment-idempotency",
+      "repository": "UnboundCompute/security-agent-skills",
+      "commit": "31e9b0cb667097de0845293c5104c5a21a60d0ae",
+      "license": "MIT",
+      "domain": "web",
+      "source_path": "skills/auditing-payment-state-machine-and-idempotency/SKILL.md",
+      "source_sha256": "b4778d7cd99007807ad7019aad824d2e8e8504437d789351029bbdb7269bc924",
+      "source_bytes": 10077,
+      "parts": [
+        "references/source/part-001.md"
+      ],
+      "resources": [
+        {
+          "original_path": "FINDING-SCHEMA.md",
+          "path": "references/resources/FINDING-SCHEMA-fec5054f.md",
+          "sha256": "543b17a8d99b62f4e789c26978e01d653c4085243c1f7920f1f7371c985d61b2"
+        }
+      ]
+    },
+    {
+      "name": "uc-passkey-flows",
+      "repository": "UnboundCompute/security-agent-skills",
+      "commit": "31e9b0cb667097de0845293c5104c5a21a60d0ae",
+      "license": "MIT",
+      "domain": "web",
+      "source_path": "skills/auditing-webauthn-and-passkey-flows/SKILL.md",
+      "source_sha256": "2ffc7910341c27235f58b8c72e23dfe8c0de1c81052aaf64476bca6901cbee54",
+      "source_bytes": 10034,
+      "parts": [
+        "references/source/part-001.md"
+      ],
+      "resources": [
+        {
+          "original_path": "FINDING-SCHEMA.md",
+          "path": "references/resources/FINDING-SCHEMA-fec5054f.md",
+          "sha256": "543b17a8d99b62f4e789c26978e01d653c4085243c1f7920f1f7371c985d61b2"
+        }
+      ]
+    },
+    {
+      "name": "uc-canonicalization",
+      "repository": "UnboundCompute/security-agent-skills",
+      "commit": "31e9b0cb667097de0845293c5104c5a21a60d0ae",
+      "license": "MIT",
+      "domain": "web",
+      "source_path": "skills/hunting-unicode-normalization-and-canonicalization-bypass/SKILL.md",
+      "source_sha256": "f6e59f2a3486b8e66d36bef73e96abf42de373ae99d0f2a9cc4e87e89e158a14",
+      "source_bytes": 10443,
+      "parts": [
+        "references/source/part-001.md"
+      ],
+      "resources": [
+        {
+          "original_path": "FINDING-SCHEMA.md",
+          "path": "references/resources/FINDING-SCHEMA-fec5054f.md",
+          "sha256": "543b17a8d99b62f4e789c26978e01d653c4085243c1f7920f1f7371c985d61b2"
+        }
+      ]
+    },
+    {
+      "name": "uc-declarative-authorization",
+      "repository": "UnboundCompute/security-agent-skills",
+      "commit": "31e9b0cb667097de0845293c5104c5a21a60d0ae",
+      "license": "MIT",
+      "domain": "source-audit",
+      "source_path": "skills/auditing-declarative-authorization/SKILL.md",
+      "source_sha256": "003b27470e49c7823dbfbbd62e99e97159e0ceb6bb44ac377082595d3b541ccb",
+      "source_bytes": 6830,
+      "parts": [
+        "references/source/part-001.md"
+      ],
+      "resources": [
+        {
+          "original_path": "FINDING-SCHEMA.md",
+          "path": "references/resources/FINDING-SCHEMA-fec5054f.md",
+          "sha256": "543b17a8d99b62f4e789c26978e01d653c4085243c1f7920f1f7371c985d61b2"
+        }
+      ]
+    },
+    {
+      "name": "uc-guard-gaps",
+      "repository": "UnboundCompute/security-agent-skills",
+      "commit": "31e9b0cb667097de0845293c5104c5a21a60d0ae",
+      "license": "MIT",
+      "domain": "source-audit",
+      "source_path": "skills/auditing-guard-gaps/SKILL.md",
+      "source_sha256": "7ba55916b21ac7727e4fba58d616f2fe99a81891b4cf72ced6255d39b45baf1b",
+      "source_bytes": 5902,
+      "parts": [
+        "references/source/part-001.md"
+      ],
+      "resources": [
+        {
+          "original_path": "FINDING-SCHEMA.md",
+          "path": "references/resources/FINDING-SCHEMA-fec5054f.md",
+          "sha256": "543b17a8d99b62f4e789c26978e01d653c4085243c1f7920f1f7371c985d61b2"
+        }
+      ]
+    },
+    {
+      "name": "uc-fail-open",
+      "repository": "UnboundCompute/security-agent-skills",
+      "commit": "31e9b0cb667097de0845293c5104c5a21a60d0ae",
+      "license": "MIT",
+      "domain": "source-audit",
+      "source_path": "skills/finding-fail-open-flaws/SKILL.md",
+      "source_sha256": "1585d68ba73db9c30d3d64aa6192b7a9e61dbd5c6de81bf543bcd976f4c7d8e6",
+      "source_bytes": 6186,
+      "parts": [
+        "references/source/part-001.md"
+      ],
+      "resources": [
+        {
+          "original_path": "FINDING-SCHEMA.md",
+          "path": "references/resources/FINDING-SCHEMA-fec5054f.md",
+          "sha256": "543b17a8d99b62f4e789c26978e01d653c4085243c1f7920f1f7371c985d61b2"
+        }
+      ]
+    },
+    {
+      "name": "uc-taint-paths",
+      "repository": "UnboundCompute/security-agent-skills",
+      "commit": "31e9b0cb667097de0845293c5104c5a21a60d0ae",
+      "license": "MIT",
+      "domain": "source-audit",
+      "source_path": "skills/adjudicating-taint-paths/SKILL.md",
+      "source_sha256": "8e6143228d3d408e52af969a503548764372d7c87220aac333418623a59b0a97",
+      "source_bytes": 5657,
+      "parts": [
+        "references/source/part-001.md"
+      ],
+      "resources": [
+        {
+          "original_path": "FINDING-SCHEMA.md",
+          "path": "references/resources/FINDING-SCHEMA-fec5054f.md",
+          "sha256": "543b17a8d99b62f4e789c26978e01d653c4085243c1f7920f1f7371c985d61b2"
+        }
+      ]
+    }
+  ],
+  "repositories": [
+    {
+      "id": "claude-bughunter",
+      "repository": "elementalsouls/Claude-BugHunter",
+      "commit": "c9484da6749d524e6b0f2fe44be22428942f3a9e",
+      "license": "CC-BY-4.0; see retained notices"
+    },
+    {
+      "id": "trailofbits",
+      "repository": "trailofbits/skills",
+      "commit": "196a9073ab10d35bacf111f945e02c00b2c6883a",
+      "license": "CC-BY-SA-4.0"
+    },
+    {
+      "id": "cloudflare",
+      "repository": "cloudflare/security-audit-skill",
+      "commit": "c1c8a8c1471069fb0e188eeaff69b8e8db6564a8",
+      "license": "MIT"
+    },
+    {
+      "id": "unbound",
+      "repository": "UnboundCompute/security-agent-skills",
+      "commit": "31e9b0cb667097de0845293c5104c5a21a60d0ae",
+      "license": "MIT"
     }
   ]
 }

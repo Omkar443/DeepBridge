@@ -1,0 +1,54 @@
+{
+  "schema": 1,
+  "repositories": [
+    {
+      "id": "trailofbits",
+      "checkout": "trailofbits-skills",
+      "repository": "trailofbits/skills",
+      "commit": "196a9073ab10d35bacf111f945e02c00b2c6883a",
+      "license": "CC-BY-SA-4.0",
+      "skills": [
+        {"path": "plugins/audit-context-building/skills/audit-context-building/SKILL.md", "name": "tob-audit-context-building", "domain": "source-audit", "description": "Build function-level code and trust-boundary context before a requested source security audit."},
+        {"path": "plugins/differential-review/skills/differential-review/SKILL.md", "name": "tob-differential-review", "domain": "source-audit", "description": "Review security-sensitive code changes, removed checks, callers and regression evidence."},
+        {"path": "plugins/variant-analysis/skills/variant-analysis/SKILL.md", "name": "tob-variant-analysis", "domain": "source-audit", "description": "Find source-code siblings of a confirmed bug using root-cause patterns and counterchecks."},
+        {"path": "plugins/fp-check/skills/fp-check/SKILL.md", "name": "tob-fp-check", "domain": "source-audit", "description": "Adjudicate suspected source-code vulnerabilities with explicit false-positive gates and evidence."},
+        {"path": "plugins/property-based-testing/skills/property-based-testing/SKILL.md", "name": "tob-property-based-testing", "domain": "source-audit", "description": "Design invariant-driven property tests when source security testing or test development is requested."},
+        {"path": "plugins/sharp-edges/skills/sharp-edges/SKILL.md", "name": "tob-sharp-edges", "domain": "source-audit", "description": "Review error-prone API contracts, dangerous defaults and misuse paths in supplied source."},
+        {"path": "plugins/post-patch-validation/skills/post-patch-validation/SKILL.md", "name": "tob-post-patch-validation", "domain": "source-audit", "description": "Validate a security patch against baseline reproduction, variants and adjacent regressions."},
+        {"path": "plugins/static-analysis/skills/codeql/SKILL.md", "name": "tob-codeql", "domain": "source-audit", "description": "Plan and interpret requested CodeQL security analysis using an available compatible local toolchain."},
+        {"path": "plugins/static-analysis/skills/semgrep/SKILL.md", "name": "tob-semgrep", "domain": "source-audit", "description": "Plan and interpret requested Semgrep source security scans; disclose missing tools and partial coverage."},
+        {"path": "plugins/static-analysis/skills/sarif-parsing/SKILL.md", "name": "tob-sarif-parsing", "domain": "source-audit", "description": "Read and correlate supplied SARIF findings, source locations, duplicates and validation evidence."},
+        {"path": "plugins/testing-handbook-skills/skills/harness-writing/SKILL.md", "name": "tob-harness-writing", "domain": "source-audit", "description": "Design bounded local fuzzing harnesses for an explicitly requested source security test."},
+        {"path": "plugins/testing-handbook-skills/skills/coverage-analysis/SKILL.md", "name": "tob-coverage-analysis", "domain": "source-audit", "description": "Assess exercised versus untested source paths during an authorized local testing campaign."}
+      ]
+    },
+    {
+      "id": "cloudflare",
+      "checkout": "cloudflare-security-audit",
+      "repository": "cloudflare/security-audit-skill",
+      "commit": "c1c8a8c1471069fb0e188eeaff69b8e8db6564a8",
+      "license": "MIT",
+      "skills": [
+        {"path": "skills/security-audit/SKILL.md", "name": "cf-source-security-audit", "domain": "source-audit", "description": "Use Cloudflare's source-first audit, trust-boundary and evidence-ledger methodology for requested code security reviews."}
+      ]
+    },
+    {
+      "id": "unbound",
+      "checkout": "unbound-security-skills",
+      "repository": "UnboundCompute/security-agent-skills",
+      "commit": "31e9b0cb667097de0845293c5104c5a21a60d0ae",
+      "license": "MIT",
+      "skills": [
+        {"path": "skills/auditing-presigned-url-scope-abuse/SKILL.md", "name": "uc-presigned-url-scope", "domain": "web", "description": "Test observed presigned upload/download URLs for ownership, signed scope and method/expiry boundaries."},
+        {"path": "skills/auditing-webhook-authenticity-and-callback-trust/SKILL.md", "name": "uc-webhook-trust", "domain": "web", "description": "Test observed webhooks for sender authenticity, message binding, replay and callback destination trust."},
+        {"path": "skills/auditing-payment-state-machine-and-idempotency/SKILL.md", "name": "uc-payment-idempotency", "domain": "web", "description": "Review observed payment state transitions and idempotency using approved test accounts and transactions."},
+        {"path": "skills/auditing-webauthn-and-passkey-flows/SKILL.md", "name": "uc-passkey-flows", "domain": "web", "description": "Test observed WebAuthn/passkey enrollment and login binding to origin, challenge and intended account."},
+        {"path": "skills/hunting-unicode-normalization-and-canonicalization-bypass/SKILL.md", "name": "uc-canonicalization", "domain": "web", "description": "Investigate mismatched URL, path, identifier or Unicode normalization at an observed web trust boundary."},
+        {"path": "skills/auditing-declarative-authorization/SKILL.md", "name": "uc-declarative-authorization", "domain": "source-audit", "description": "Review source/configured route policies, middleware and row-level authorization for coverage and correctness."},
+        {"path": "skills/auditing-guard-gaps/SKILL.md", "name": "uc-guard-gaps", "domain": "source-audit", "description": "Compare guarded and unguarded peer functions in supplied source to find reachable missing checks."},
+        {"path": "skills/finding-fail-open-flaws/SKILL.md", "name": "uc-fail-open", "domain": "source-audit", "description": "Trace error, empty-policy and missing-input paths that may permit access instead of denying by default."},
+        {"path": "skills/adjudicating-taint-paths/SKILL.md", "name": "uc-taint-paths", "domain": "source-audit", "description": "Validate a supplied source-to-sink lead against reachability, effective guards and concrete impact."}
+      ]
+    }
+  ]
+}

@@ -28,8 +28,9 @@ provides isolated target browsers for authorized authenticated and anonymous tes
   exact evidence paging and search, scope controls and single-use action approvals.
 - Tool-contract validation, stream watchdogs, shared account pacing, durable target
   request receipts and conservative handling of uncertain submissions.
-- Modular testing skills: 83 adapted Claude-BugHunter modules and four Harness
-  web-audit guides, loaded on demand with separate domain activation. See [SKILLS.md](SKILLS.md).
+- Modular testing skills: 105 imported modules from four repositories and four
+  Harness web-audit guides, loaded on demand with separate domain activation.
+  See [SKILLS.md](SKILLS.md) for source attribution and extension commands.
 
 ## Reinstall from GitHub: Windows + WSL
 
