@@ -102,6 +102,11 @@ Run in your project folder. Ctrl+C closes Harness; the browser/API stay warm.
         metavar="1..12",
         help="Run isolated module tests in the Windows gateway runtime",
     )
+    actions.add_argument(
+        "--audit-benchmark",
+        action="store_true",
+        help="Run six disposable local web-audit benchmarks; no provider requests",
+    )
     result.add_argument("--support-report", type=Path, help="New redacted JSON report (--doctor)")
     result.add_argument("--skill-description", help="Description for --skill-new NAME")
     actions.add_argument(
@@ -867,6 +872,15 @@ def main(argv=None):
         if args.import_firefox and not args.browser:
             args.browser = "chromium"
         require_wsl()
+        if args.audit_benchmark:
+            executable = ROOT / ".venv/Scripts/python.exe"
+            if not executable.is_file():
+                raise RuntimeError("Set up the Windows gateway before running local benchmarks")
+            return subprocess.run(
+                [str(executable), windows_path(ROOT / "scripts/benchmark_web_audit.py")],
+                cwd=ROOT,
+                timeout=1200,
+            ).returncode
         if args.support_report and args.doctor is None:
             raise RuntimeError("--support-report requires --doctor")
         if args.doctor is not None or args.manual or args.self_test:

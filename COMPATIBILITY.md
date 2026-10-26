@@ -1,4 +1,4 @@
-# DeepBridge 0.6.0 compatibility
+# DeepBridge 0.7.0 compatibility
 
 The gateway translates text Chat Completions into ordinary authenticated
 DeepSeek website interactions. An official API backend is not implemented.

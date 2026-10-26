@@ -217,6 +217,7 @@ def export_project(destination: Path) -> None:
         "PROJECT_MEMORY.md",
         "INSTALL.md",
         "MAINTENANCE.md",
+        "WEB_AUDIT.md",
         "AGENTS.md",
         "SKILLS.md",
         "TARGET_AUDITS.md",

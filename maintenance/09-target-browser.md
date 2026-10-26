@@ -29,3 +29,8 @@ shell has no data, blocked bundles, off-target navigation, browser unavailable.
 Success: real protected data under the intended account, anonymous controls,
 isolated evidence and recoverable browser failures. Do not tailor recovery to a
 single commercial site or suppress scope errors to make a test appear successful.
+
+Deep workflow ownership: see `WEB_AUDIT.md` and `app/web_audit/` for queue, recon,
+map, recipes, identity proof, verification, coverage and benchmarks. Diagnose its
+typed reason before changing target transport. Search/operator limitations and
+manual reasoning tasks are explicit; do not suppress them or fabricate coverage.

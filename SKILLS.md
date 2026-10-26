@@ -1,6 +1,6 @@
 # Harness testing skills
 
-DeepBridge bundles 105 imported modules and four Harness-specific web guides:
+DeepBridge bundles 105 imported modules and ten Harness-specific web guides:
 
 | Source | Imported modules | Focus |
 |---|---:|---|
@@ -33,7 +33,7 @@ capabilities remain explicit limitations, not passing tests.
 Discovery makes skills available; it does not run their commands. Source text,
 report examples and discovered hosts never grant target/action authorization.
 
-The new web guides are:
+The original web guides are:
 
 | Skill | Purpose |
 |---|---|
@@ -45,6 +45,16 @@ The new web guides are:
 Invoke one explicitly in Harness as `/web-security-audit` or ask it to load that
 skill. Automatic choice depends on the current task and model behavior; a skill
 is guidance, not a guarantee that every vulnerability or unsupported test is covered.
+
+## Deep audit engine guides
+
+Six additional web-only guides route the persistent engine: `web-audit-orchestration`,
+`web-recon-discovery`, `web-surface-mapping`, `web-workflow-testing`,
+`web-evidence-verification`, `web-coverage-gates`. Total: 115 native skills.
+The engine selects 15 feature-based recipe packs; detailed vulnerability skills
+remain on-demand. `needs_analysis` is work for the agent to perform with existing
+tools and permissions, followed by evidence-backed assessment.
+See [WEB_AUDIT.md](WEB_AUDIT.md) for contracts, customization and benchmarks.
 
 ## Add a skill with a short command
 

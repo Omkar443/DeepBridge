@@ -52,11 +52,26 @@ export class TargetClient {
     this.gateway=gateway; this.fetcher=fetcher; this.loginWaitMs=loginWaitMs;
     this.waits=new Map(); this.pausedLogins=new Map();
   }
+  async auditWorkflow(args,exec) {
+    try {
+      if (!/^[a-f0-9]{16}$/.test(args.session_id || ''))
+        throw new TargetFailure('session_required',400,'Open a human-declared target first.');
+      const record=JSON.parse(args.record || '{}');
+      if (!record || Array.isArray(record) || typeof record !== 'object') throw new SyntaxError();
+      return await this.call('workflow',{session_id:args.session_id,command:args.command,
+        record,offset:args.offset ?? 0,limit:args.limit ?? 1},exec.signal,
+        {read:['status','next'].includes(args.command),timeout:1200000});
+    } catch(error) {
+      return {state:'blocked',error:{code:error.code || 'workflow_unavailable',status:error.status || 503},
+        message:error instanceof TargetFailure ? error.message : 'Inspect workflow status; do not replay uncertain work.',
+        next_command:'status'};
+    }
+  }
   async call(path, body, signal, {timeout=60000, read=false}={}) {
     for (let attempt=0;;attempt++) {
       try {
         const response=await this.fetcher(this.gateway+'/internal/target-browser/'+path, {
-          method:body === undefined ? 'GET':'POST',
+          method:body === undefined ? 'GET':'POST',redirect:'error',
           headers:{Authorization:`Bearer ${process.env.SEEKBRIDGE_API_KEY || ''}`, 'Content-Type':'application/json'},
           body:body === undefined ? undefined:JSON.stringify(body),
           signal:signal ? AbortSignal.any([signal,AbortSignal.timeout(timeout)]):AbortSignal.timeout(timeout),

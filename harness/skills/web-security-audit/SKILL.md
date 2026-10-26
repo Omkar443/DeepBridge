@@ -14,6 +14,13 @@ ordinary coding, APK/IPA, smart-contract or infrastructure work. Inspecting a
 website's JS as part of an already authorized web audit remains web testing.
 A request only to open a browser/login page remains that limited task.
 
+## Start the persistent engine
+
+Load `web-audit-orchestration` for a full requested audit. Use `web_audit` start/run,
+then handle `analysis_task` with the relevant native skill and existing target tools.
+The engine retains scope, task receipts, budgets, discovered surfaces and coverage;
+limited login-page requests do not start a full audit.
+
 ## Establish an evidence-based work queue
 
 1. Reuse `target_browser list/status` and the human-declared target/scope. Infer

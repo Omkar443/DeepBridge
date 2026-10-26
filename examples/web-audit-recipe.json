@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "recipes": [
+    {
+      "id": "owned-export-download",
+      "features": [
+        "export"
+      ],
+      "skills": [
+        "hunt-idor",
+        "web-identity-matrix"
+      ],
+      "runner": "manual",
+      "invariant": "Export jobs and downloads enforce the same owner permissions.",
+      "procedure": "Create one disposable export under account A using existing target permissions. Capture creation, job status and final download. Compare the known owned job under B and anonymous, retaining owner positive control, denied baseline, signed-link behavior and exact evidence; clean up only confirmed created artifacts."
+    }
+  ]
+}

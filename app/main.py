@@ -1,6 +1,6 @@
 from fastapi import FastAPI
 
-from app.api import chat, health, models, search, target_browser
+from app.api import chat, health, models, search, target_browser, web_audit
 from app.api.errors import install_errors
 from app.api.middleware import GatewayMiddleware
 from app.config import Settings
@@ -23,6 +23,7 @@ def create_app(settings: Settings | None = None, lifespan=None) -> FastAPI:
     application.include_router(health.router)
     application.include_router(search.router)
     application.include_router(target_browser.router)
+    application.include_router(web_audit.router)
     return application
 
 

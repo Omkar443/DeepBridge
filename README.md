@@ -11,6 +11,15 @@ Start with [MAINTENANCE.md](MAINTENANCE.md). Run `deepbridge --doctor`, then
 Reviewed UI selector profiles support adapter repairs after website changes.
 Diagnostics send no prompts and never restart active work.
 
+## Deep web audits
+
+The `web_audit` tool adds a resumable work queue, bounded recon/search, application
+mapping, feature-selected procedures, owned-account comparisons, evidence-gated
+verification and discovered-map coverage. See [WEB_AUDIT.md](WEB_AUDIT.md) for
+commands, extensions and the six local benchmarks (`deepbridge --audit-benchmark`).
+There are 115 native skills and 15 recipe packs; context-dependent testing still
+uses the model and actual browser evidence.
+
 ## Features
 
 - One-command startup from WSL, with the browser running visibly on Windows.

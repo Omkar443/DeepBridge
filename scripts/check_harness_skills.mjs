@@ -10,6 +10,8 @@ import {fileURLToPath} from 'node:url';
 
 const root=resolve(dirname(fileURLToPath(import.meta.url)),'..');
 const entry=process.env.SEEKBRIDGE_DSH_ENTRY;
+const auditMode=process.env.SEEKBRIDGE_CHECK_WEB_AUDIT==='1';
+let auditCalls=0,sawAuditTool=false,sawAuditGuide=false;
 assert.ok(entry,'Set SEEKBRIDGE_DSH_ENTRY to the installed lib/bin.js');
 mkdirSync(join(root,'.tmp'),{recursive:true});
 const work=mkdtempSync(join(root,'.tmp/harness-skills-'));
@@ -23,6 +25,10 @@ const server=createServer(async(req,res)=>{
   try {
     let raw='';for await(const part of req) {raw+=part;if(raw.length>2000000) throw Error('oversize');}
     const body=JSON.parse(raw || '{}');
+    if(auditMode && req.url==='/internal/target-browser/workflow') {
+      auditCalls++;res.writeHead(200,{'Content-Type':'application/json'});
+      res.end(JSON.stringify({state:'NATIVE_WORKFLOW_READY',counts:{reviewed:1}}));return;
+    }
     if(req.url==='/internal/context-budget') {
       res.writeHead(200,{'Content-Type':'application/json'});
       res.end(JSON.stringify({fits:true,serialized_chars:raw.length,limit_chars:900000,
@@ -34,6 +40,8 @@ const server=createServer(async(req,res)=>{
       res.end(packet({content:'Synthetic skills check'})+packet({},'stop')+'data: [DONE]\n\n');return;
     }
     const text=JSON.stringify(body.messages || []);
+    sawAuditTool ||= (body.tools || []).some(t=>t.function?.name==='web_audit');
+    sawAuditGuide ||= text.includes('The engine returns new results, progress');
     sawCatalog ||= text.includes('<available_skills>') && text.includes('web-security-audit');
     const results=(body.messages || []).filter(row=>row.role==='tool').map(row=>row.content).join('\n');
     sawMain ||= text.includes('Establish an evidence-based work queue');
@@ -43,7 +51,8 @@ const server=createServer(async(req,res)=>{
     for(const name of ['tob-variant-analysis','cf-source-security-audit','uc-webhook-trust'])
       if(results.includes('# '+name)) newRepoLoads.add(name);
     inputLimitExceeded ||= raw.length>150000;
-    const queue=[
+    const queue=auditMode ? [['skill',{name:'web-audit-orchestration'}],
+      ['web_audit',{command:'status',session_id:'a'.repeat(16)}]] : [
       ['skill',{name:'web-security-audit'}],
       ['skill',{name:'hunt-idor'}],
       ['read',{file_path:join(managed,'skills/hunt-idor/references/source/part-001.md')}],
@@ -99,9 +108,9 @@ try {
   const code=await new Promise((resolve,reject)=>{child.once('error',reject);child.once('exit',resolve);});
   clearTimeout(deadline);
   const events=JSON.parse(readFileSync(join(work,'events.json'),'utf8'));
-  passed=code===0 && calls===8 && newRepoLoads.size===3 && sawCatalog && sawMain && sawTopic && sawReference && sawCustom &&
+  passed=auditMode ? code===0 && calls===3 && auditCalls===1 && sawAuditTool && sawAuditGuide && events.completed : code===0 && calls===8 && newRepoLoads.size===3 && sawCatalog && sawMain && sawTopic && sawReference && sawCustom &&
     !inputLimitExceeded && events.completed && events.readCalls===1 && stdout.includes('SKILLS_INTEGRATION_OK');
-  report={passed,model_requests:calls,native_catalog:sawCatalog,main_loaded:sawMain,
+  report={passed,audit_mode:auditMode,audit_calls:auditCalls,native_web_audit_tool:sawAuditTool,audit_guide_loaded:sawAuditGuide,model_requests:calls,native_catalog:sawCatalog,main_loaded:sawMain,
     topic_loaded:sawTopic,exact_source_read:sawReference,project_skill_loaded:sawCustom,
     new_repository_guides_loaded:newRepoLoads.size,
     bounded_prompt:!inputLimitExceeded,website_requests:0,target_requests:0,stderr_bytes:stderr.length};

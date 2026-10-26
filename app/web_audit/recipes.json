@@ -1,0 +1,211 @@
+{
+  "schema_version": 1,
+  "recipes": [
+    {
+      "id": "route-control",
+      "features": [
+        "*"
+      ],
+      "skills": [
+        "web-browser-validation"
+      ],
+      "runner": "routing",
+      "invariant": "Real routes differ from a missing-route SPA shell.",
+      "procedure": "Compare the observed route with a random missing route under the same scope. Record status, content type and normalized body equivalence. Ambiguous shells require browser validation."
+    },
+    {
+      "id": "response-controls",
+      "features": [
+        "*"
+      ],
+      "skills": [
+        "web-browser-validation"
+      ],
+      "runner": "headers",
+      "invariant": "Response policy observations do not establish exploitability.",
+      "procedure": "Record CSP, framing, content-type, cache and CORS. Follow the applicable browser procedure before making a finding; missing headers alone are not demonstrated impact."
+    },
+    {
+      "id": "object-isolation",
+      "features": [
+        "objects"
+      ],
+      "skills": [
+        "web-identity-matrix",
+        "hunt-idor"
+      ],
+      "runner": "object-access",
+      "invariant": "Only the owner can read the bound private object marker.",
+      "procedure": "Bind two owned accounts and an account-A object. Establish the owner positive control and compare the identical route and private marker under B and anonymous. Public/shared resources are counterevidence."
+    },
+    {
+      "id": "account-boundary",
+      "features": [
+        "authentication"
+      ],
+      "skills": [
+        "hunt-auth-bypass",
+        "hunt-session",
+        "hunt-mfa-bypass"
+      ],
+      "runner": "manual",
+      "invariant": "Authentication protects the actual private workflow.",
+      "procedure": "Map login, recovery, MFA and logout with owned accounts. Verify meaningful protected access and session transitions. Cookie names and HTTP 200 are not authentication proof."
+    },
+    {
+      "id": "sharing-and-tenants",
+      "features": [
+        "sharing"
+      ],
+      "skills": [
+        "web-identity-matrix",
+        "hunt-idor",
+        "uc-presigned-url-scope"
+      ],
+      "runner": "manual",
+      "invariant": "Sharing and tenant changes preserve intended object and role access.",
+      "procedure": "Create owned objects, invite/share/revoke through the existing action policy, compare owner/member/nonmember and tenants, and validate signed-link scope, expiry and revocation with positive and denied controls."
+    },
+    {
+      "id": "uploads-and-files",
+      "features": [
+        "upload"
+      ],
+      "skills": [
+        "hunt-file-upload",
+        "hunt-lfi",
+        "web-browser-validation"
+      ],
+      "runner": "manual",
+      "invariant": "File processing does not cross storage, authorization or execution boundaries.",
+      "procedure": "Use an owned disposable upload. Test retrieval/deletion authorization, filename handling, processing and browser interpretation. Execution claims require execution evidence; preserve cleanup and uncertain-action receipts."
+    },
+    {
+      "id": "exports-and-jobs",
+      "features": [
+        "export"
+      ],
+      "skills": [
+        "hunt-idor",
+        "hunt-business-logic"
+      ],
+      "runner": "manual",
+      "invariant": "Export creation, job status and downloads enforce ownership consistently.",
+      "procedure": "Map the complete owned export/job lifecycle; compare A/B/anonymous at each step. Verify download scope and retention, distinguishing expired/public artifacts from private exposure."
+    },
+    {
+      "id": "payment-workflows",
+      "features": [
+        "payments"
+      ],
+      "skills": [
+        "hunt-business-logic",
+        "uc-payment-idempotency",
+        "hunt-race-condition"
+      ],
+      "runner": "manual",
+      "invariant": "Payment transitions preserve amount, ownership and idempotency.",
+      "procedure": "Establish sandbox/test transactions and expected state changes. Examine quantities, discounts, currency, callbacks and duplicate submission. Real charges and concurrency require an explicit applicable procedure."
+    },
+    {
+      "id": "webhooks-and-urls",
+      "features": [
+        "webhook"
+      ],
+      "skills": [
+        "uc-webhook-trust",
+        "hunt-ssrf"
+      ],
+      "runner": "manual",
+      "invariant": "Callbacks authenticate senders and preserve destination and tenant boundaries.",
+      "procedure": "Map owned registrations and deliveries. Check signature context, replay and tenant binding with positive controls and a controlled permitted callback. Do not probe internal addresses by default."
+    },
+    {
+      "id": "federated-login",
+      "features": [
+        "oauth"
+      ],
+      "skills": [
+        "hunt-oauth",
+        "hunt-saml"
+      ],
+      "runner": "manual",
+      "invariant": "Federated login binds the initiating browser, intended account and redirect.",
+      "procedure": "Map actual OAuth/OIDC/SAML with owned accounts. Check state, nonce, redirects and linking using a successful flow and negative controls; respect identity-provider scope."
+    },
+    {
+      "id": "passkey-lifecycle",
+      "features": [
+        "passkey"
+      ],
+      "skills": [
+        "uc-passkey-flows",
+        "hunt-ato"
+      ],
+      "runner": "manual",
+      "invariant": "Passkey ceremonies remain bound to the correct account and origin.",
+      "procedure": "Map registration, assertion, linking and recovery. Check challenge lifecycle, RP/origin and account binding. Verify the real account; labels are not takeover evidence."
+    },
+    {
+      "id": "graphql-access",
+      "features": [
+        "graphql"
+      ],
+      "skills": [
+        "hunt-graphql",
+        "web-identity-matrix"
+      ],
+      "runner": "manual",
+      "invariant": "GraphQL fields and mutations enforce ownership and role boundaries.",
+      "procedure": "Use observed operations, known owned nodes and nested fields. Compare accounts and anonymous, inspect batching/aliases and permitted mutations. Introspection alone is not a finding."
+    },
+    {
+      "id": "search-and-input",
+      "features": [
+        "search",
+        "inputs"
+      ],
+      "skills": [
+        "hunt-xss",
+        "hunt-sqli",
+        "hunt-nosqli",
+        "hunt-ssti"
+      ],
+      "runner": "manual",
+      "invariant": "Input remains data across actual server and browser interpretation contexts.",
+      "procedure": "Map real parameters and response contexts. Use baseline, controlled variation, decisive sink/server evidence and negative controls. Reflection, scanner signatures and a single error are hypotheses."
+    },
+    {
+      "id": "browser-trust",
+      "features": [
+        "authentication",
+        "sharing",
+        "search",
+        "upload"
+      ],
+      "skills": [
+        "web-browser-validation",
+        "hunt-cors",
+        "hunt-csrf",
+        "hunt-dom",
+        "hunt-clickjacking"
+      ],
+      "runner": "manual",
+      "invariant": "Browser boundaries protect meaningful actions and private data.",
+      "procedure": "Choose applicable origin, request-integrity, framing and messaging checks. Demonstrate real browser behavior and impact using isolated controlled origins. Header replay alone cannot verify browser exploits."
+    },
+    {
+      "id": "cache-and-routing",
+      "features": [
+        "*"
+      ],
+      "skills": [
+        "hunt-cache-poison",
+        "hunt-host-header"
+      ],
+      "runner": "manual",
+      "invariant": "Shared intermediaries preserve user and host trust boundaries.",
+      "procedure": "Determine whether a shared cache/proxy exists. Use harmless markers and controlled ownership; verify cache keys and repeatability. Record evidence-based inapplicability when the relevant intermediary is absent."
+    }
+  ]
+}

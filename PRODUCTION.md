@@ -1,4 +1,4 @@
-# Operating DeepBridge 0.6.0
+# Operating DeepBridge 0.7.0
 
 Keep the gateway on loopback with its generated bearer key and run one ASGI
 process per browser profile. Use the managed launcher for ownership, relay and

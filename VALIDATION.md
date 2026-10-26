@@ -1,5 +1,56 @@
 # Validation status — 2026-10-26
 
+## 0.7.0 — Persistent deep web audit engine
+
+- Implemented eight connected stages: durable orchestration, bounded cited recon,
+  application/API mapping, feature-based skill selection, owned-account workflow
+  testing, independent finding verification, discovered-map coverage and local
+  benchmarks. Ownership/contracts are documented in `WEB_AUDIT.md`.
+- Added six web-only guides (115 native skills total) and 15 declarative recipe
+  packs. JSON extensions cannot introduce executable runners. Native skills remain
+  on-demand; complex context-dependent procedures use the actual model/tools.
+- Final full non-browser suite: **516 passed**, **169 deselected**, in 83.72 seconds.
+  Targeted browser validation:
+  **35 existing auth/isolation/recovery/SPA cases plus six new benchmark cases**.
+  The prior 0.6.0 full browser suite remains historical, not a fresh full 169-case run.
+  All **65 JavaScript cases**, Ruff lint and formatting passed.
+- The actual installed Harness loaded/invoked `web_audit` and its orchestration
+  guide in a three-request synthetic-model loop. The existing eight-request native
+  skill/read loop also passed. Both used zero website/target requests and zero
+  stderr output. All six new guides passed the skill-creator checker via WSL.
+- The public `deepbridge --audit-benchmark` command ran all six real local-browser
+  scenarios: secure, vulnerable, public object, misleading shell, transient leak,
+  and closed-tab recovery. The vulnerable/recovery cases each produced the expected
+  two verified findings. All other cases produced zero verified findings; no false
+  positives or expected misses. Explicit guided coverage gaps remained visible.
+  A final vulnerable-case rerun also passed after legacy-check preservation fixes.
+- Fault/quality checks cover restart leases, CAS conflicts, scope changes, budgets,
+  persisted pacing, duplicate discovery, same-account rejection, source provenance,
+  cancellation/uncertain receipts, shared search continuity, bounded plan output,
+  incomplete captures, queue capacity, rendered-page HTTP fallback gaps and original custom checks/hypotheses.
+- Explicit fresh-run archiving keeps prior evidence and findings while refusing
+  unresolved running or uncertain work; all nine focused lifecycle/API/coverage
+  regressions passed. The six browser benchmarks and 65 JavaScript tests were
+  rerun on the final source, together with installed-SDK audit/skill checks.
+  An initial restricted-sandbox async test run stalled and was stopped; the
+  normal Windows runtime completed the focused and full suites successfully.
+- Activated the owned gateway and Harness with the original browser/preferences;
+  all four target IDs/scopes were restored. The extra Node process previously
+  mistaken for a background task was confirmed to be the compatibility launcher.
+  Provider readiness returned HTTP 200 without requiring another login challenge.
+  Live workflow routes were inspected without starting audits on user targets.
+  The final fresh-run change was then loaded through a graceful idle-gateway
+  reload. All four profile IDs, scopes, application policies and preferences
+  matched their saved values; existing audit-record counts were unchanged.
+  An invalid fresh-run flag was rejected before any audit was started, confirming
+  that the new code was loaded. Harness chats remained running through this reload.
+- Search/dork queries use the existing cited website-search backend, not a claim
+  of direct Google indexing or newly installed DNS/archive scanners. Budgets count
+  explicit runner operations; browser subresources remain under target policy.
+  No new live target assessment, provider prompt, account-policy workaround or
+  sustained multi-hour soak was performed for this release. Controlled success
+  does not establish exhaustive vulnerability coverage or indefinite uptime.
+
 ## 0.6.0 — Module maintenance and safe diagnostics
 
 - All 12 maintenance areas have ownership, symptom triage, safe repair steps,

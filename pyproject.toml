@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "deepseek-ui-gateway"
-version = "0.6.0"
+version = "0.7.0"
 description = "Local OpenAI-compatible gateway over ordinary authenticated browser UI"
 requires-python = ">=3.11"
 dependencies = [
@@ -26,6 +26,7 @@ include = ["app*"]
 [tool.setuptools.package-data]
 "app" = ["target_page.js", "target_observer.js"]
 "app.deepseek" = ["observer.js", "controls.js", "readiness.js", "search_sources.js", "transcript.js"]
+"app.web_audit" = ["recipes.json"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
