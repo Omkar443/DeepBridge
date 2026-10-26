@@ -7,6 +7,7 @@ import subprocess
 from pathlib import Path
 
 from app.cli.files import write_text
+from app.protocol.timeouts import transport_timeout_ms
 
 
 def write_harness_config(
@@ -19,13 +20,8 @@ def write_harness_config(
         "apiKeyEnv": "SEEKBRIDGE_API_KEY",
         "api": "openai-completions",
         "baseURL": f"http://127.0.0.1:{wsl_port}/v1" if wsl else api_url(settings) + "/v1",
-        "timeoutMs": max(240000, int((settings.request_timeout_seconds + 30) * 1000)),
-        "streamIdleTimeoutMs": max(
-            # The SDK may ignore SSE comments. A validated buffered answer can
-            # legitimately follow the last thinking delta near the total deadline.
-            240000,
-            int((settings.request_timeout_seconds + 30) * 1000),
-        ),
+        "timeoutMs": transport_timeout_ms(settings.request_timeout_seconds),
+        "streamIdleTimeoutMs": transport_timeout_ms(settings.request_timeout_seconds),
         # Only the gateway can distinguish completed invalid envelopes from
         # uncertain submissions. Avoid a second, broader client retry loop.
         "retryPolicy": {"mode": "normal", "maxRetries": 0},

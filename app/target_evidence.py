@@ -20,6 +20,7 @@ VIEWS = {
     "forms",
     "scripts",
     "network",
+    "network_responses",
 }
 
 

@@ -35,7 +35,12 @@ class EmbeddedScheduler:
 
     @asynccontextmanager
     async def lease(
-        self, conversation_id: str | None, timings: dict, *, deadline: float | None = None
+        self,
+        conversation_id: str | None,
+        timings: dict,
+        *,
+        deadline: float | None = None,
+        before_release=None,
     ):
         # Admission check has no await: atomic within the single asyncio event loop.
         if not self.accepting:
@@ -74,28 +79,35 @@ class EmbeddedScheduler:
             timings["queue_wait_ms"] = (perf_counter() - started) * 1000
             self.active += 1
             completed = False
+            error = None
             try:
                 yield worker
                 completed = True
-            except GatewayError as exc:
+            except BaseException as exc:
+                error = exc
                 # Missing native citations is a post-generation validation
                 # failure, not a crashed/incomplete browser submission.
                 if (
-                    exc.kind == "website_search_sources_missing"
+                    isinstance(exc, GatewayError)
+                    and exc.kind == "website_search_sources_missing"
                     and worker.submission == SubmissionState.COMPLETED
                 ):
                     completed = True
-                if exc.kind == "browser_busy":
+                if isinstance(exc, GatewayError) and exc.kind == "browser_busy":
                     # A manually started generation is not a damaged worker;
                     # replacing its tab would interrupt the user's response.
                     completed = True
                 raise
             finally:
-                self.active -= 1
-                if not completed and worker.submission != SubmissionState.REJECTED:
-                    worker.state = WorkerState.RECOVERING
-                self.release(worker)
-                await lock_context.__aexit__(None, None, None)
+                try:
+                    if before_release is not None:
+                        await before_release(worker, error)
+                finally:
+                    self.active -= 1
+                    if not completed and worker.submission != SubmissionState.REJECTED:
+                        worker.state = WorkerState.RECOVERING
+                    self.release(worker)
+                    await lock_context.__aexit__(None, None, None)
         except TimeoutError:
             raise GatewayError(
                 "worker_acquire_timeout", "Timed out waiting for a browser worker.", 504

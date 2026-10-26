@@ -117,7 +117,7 @@ async def test_sticky_handoff_and_contract_change_keep_one_native_chat(browser_s
     await run(service, second)
     assert await page.evaluate("chats") == 1
     assert await page.evaluate("sends") == 2
-    assert service.metrics.samples[-1]["hybrid_mode"] == "rebase"
+    assert service.metrics.samples[-1]["hybrid_mode"] == "reuse"
     assert "Updated read contract" in await page.locator('[data-role="user"]').last.inner_text()
     await run(service, request(continuation(second), epoch="compacted"))
     assert await page.evaluate("chats") == 1
@@ -125,7 +125,9 @@ async def test_sticky_handoff_and_contract_change_keep_one_native_chat(browser_s
 
 @pytest.mark.browser
 @pytest.mark.parametrize("during_fill", [False, True])
-async def test_sticky_manual_edit_rebases_without_new_chat(browser_service, during_fill):
+async def test_sticky_manual_edit_preserves_chat_without_sending_or_replaying_history(
+    browser_service, during_fill
+):
     service, worker, page = browser_service
     service.settings.hybrid_chat_reuse_until_failure = True
     first = request()
@@ -149,10 +151,11 @@ async def test_sticky_manual_edit_rebases_without_new_chat(browser_service, duri
         worker.adapter.fill_prompt = fill
     else:
         await edit()
-    await run(service, request(continuation(first)))
+    with pytest.raises(GatewayError) as error:
+        await run(service, request(continuation(first)))
+    assert error.value.kind == "browser_context_changed"
     assert await page.evaluate("chats") == 1
-    assert await page.evaluate("sends") == 2
-    assert "Available functions" in await page.locator('[data-role="user"]').last.inner_text()
+    assert await page.evaluate("sends") == 1
 
 
 @pytest.mark.browser
@@ -194,13 +197,21 @@ async def test_chat_length_words_inside_page_evidence_cannot_trigger_rotation(br
 
     service, _, page = browser_service
     service.settings.hybrid_chat_reuse_until_failure = True
+    await page.evaluate("""()=>{
+      const nativeSend=send;
+      window.send=()=>{
+        nativeSend();
+        setTimeout(()=>{
+          const answer=document.querySelector('[data-role="assistant"]:last-child');
+          answer.innerHTML='<pre><code></code></pre><div role="alert">'+
+            'This conversation has reached its maximum length.</div>';
+          answer.querySelector('code').textContent=JSON.stringify({content:'Evidence checked.',
+            tool_calls:[{name:'read',arguments:{}}]});
+        },95);
+      };
+    }""")
     first = request()
     await run(service, first)
-    await page.locator('[data-role="assistant"]').evaluate("""el => {
-      const quoted=document.createElement('div'); quoted.role='alert';
-      quoted.textContent='This conversation has reached its maximum length.';
-      el.append(quoted);
-    }""")
     await check_controls(page)
     await run(service, request(continuation(first)))
     assert await page.evaluate("chats") == 1

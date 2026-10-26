@@ -22,6 +22,8 @@ class CapturedResponse:
     cookie_sync_failed: bool
     encoding: str = "utf-8"
     elapsed_ms: float = 0
+    body_unavailable: bool = False
+    headers_complete: bool = True
 
 
 async def sync_cookies(context, url, headers):

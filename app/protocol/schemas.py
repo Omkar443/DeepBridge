@@ -1,3 +1,4 @@
+import asyncio
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, field_validator, model_validator
@@ -116,6 +117,7 @@ class Message(BaseModel):
 class ChatRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     _harness_response: dict | None = PrivateAttr(default=None)
+    _cancel_event: asyncio.Event | None = PrivateAttr(default=None)
     _serialized_prompt: str | None = PrivateAttr(default=None)
     _website_search: bool = PrivateAttr(default=False)
     _website_sources: list[dict] = PrivateAttr(default_factory=list)

@@ -5,7 +5,7 @@ import json
 from contextlib import suppress
 
 from app.cli.control import ControlServer
-from app.cli.tunnel import BLOCK, CAPACITY, CLOSE, DATA, EOF, HEADER, OPEN
+from app.cli.tunnel import BLOCK, CAPACITY, CLOSE, CREDIT, DATA, EOF, HEADER, OPEN_WINDOWED, WINDOW
 
 
 async def peer_session(args, stopping, publish) -> None:
@@ -33,12 +33,20 @@ async def peer_session(args, stopping, publish) -> None:
             while True:
                 header = await process.stdout.readexactly(HEADER.size)
                 channel, kind, size = HEADER.unpack(header)
-                if size > BLOCK or kind not in {DATA, CLOSE}:
+                if size > BLOCK or kind not in {DATA, CLOSE, CREDIT}:
                     raise RuntimeError("Invalid bridge response")
                 data = await process.stdout.readexactly(size)
                 if channel not in channels:
                     continue
-                queue, writer = channels[channel]
+                queue, writer, credits = channels[channel]
+                if kind == CREDIT:
+                    if len(data) != 1 or not 1 <= data[0] <= WINDOW:
+                        raise RuntimeError("Invalid upload credit")
+                    for _ in range(data[0]):
+                        if credits.full():
+                            raise RuntimeError("Excess upload credit")
+                        credits.put_nowait(None)
+                    continue
                 try:
                     # Backpressure yields to consumers during bursts; never drop a healthy stream.
                     # A stalled client has a bounded budget before its channel is disconnected.
@@ -74,12 +82,17 @@ async def peer_session(args, stopping, publish) -> None:
         counter = counter % 0xFFFFFFFF + 1
         channel = counter
         queue = asyncio.Queue(maxsize=4)
-        channels[channel] = queue, writer
+        credits = asyncio.Queue(maxsize=WINDOW)
+        channels[channel] = queue, writer, credits
         try:
-            await emit(channel, OPEN)
+            await emit(channel, OPEN_WINDOWED)
 
             async def upload():
-                while data := await reader.read(BLOCK):
+                while True:
+                    await credits.get()
+                    data = await reader.read(BLOCK)
+                    if not data:
+                        break
                     await emit(channel, DATA, data)
                 await emit(channel, EOF)
 
@@ -90,9 +103,12 @@ async def peer_session(args, stopping, publish) -> None:
                         await asyncio.wait_for(writer.drain(), 30)
                 finally:
                     writer.close()
+                    # A remote close must also stop an upload waiting for credit.
+                    # TaskGroup does not cancel siblings on normal completion.
+                    uploading.cancel()
 
             async with asyncio.TaskGroup() as group:
-                group.create_task(upload())
+                uploading = group.create_task(upload())
                 group.create_task(download())
         except (OSError, ExceptionGroup, TimeoutError):
             pass

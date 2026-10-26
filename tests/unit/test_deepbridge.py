@@ -8,6 +8,77 @@ from app.cli import deepbridge as bridge
 from app.cli.deepbridge_windows import browser_url
 
 
+def test_help_documents_short_firefox_transfer_command():
+    help_text = bridge.parser().format_help()
+    assert "deepbridge --import-firefox --think" in help_text
+    assert "no path needed" in help_text
+
+
+def test_windows_import_discovers_before_draining_and_passes_resolved_profile(
+    tmp_path, monkeypatch
+):
+    from types import SimpleNamespace
+
+    from app.cli import background, deepbridge_windows, firefox_profiles, launcher
+
+    (tmp_path / ".data").mkdir()
+    events = []
+    source = tmp_path / "firefox-source"
+
+    def discover():
+        events.append("discover")
+        return source
+
+    def spawn(command, **kwargs):
+        events.append("spawn")
+        assert command[2:4] == ["--import-firefox", str(source)]
+        assert kwargs["env"]["BROWSER_CHANNEL"] == "chromium"
+        return SimpleNamespace(pid=123)
+
+    monkeypatch.setattr(deepbridge_windows, "ROOT", tmp_path)
+    monkeypatch.setattr(deepbridge_windows, "rpc", lambda *_: {"api_url": "http://127.0.0.1:8001"})
+    monkeypatch.setattr(firefox_profiles, "discover_firefox_profile", discover)
+    monkeypatch.setattr(launcher, "stop_owned", lambda: events.append("drain"))
+    monkeypatch.setattr(background, "spawn_background", spawn)
+    args = SimpleNamespace(
+        login=False,
+        import_firefox=True,
+        browser="chromium",
+        think=True,
+        api_port=8001,
+        distro="kali-linux",
+        user="tester",
+    )
+    assert deepbridge_windows.ensure(args)["spawned"]
+    assert events == ["discover", "drain", "spawn"]
+
+
+def test_firefox_import_is_forwarded_to_windows_even_when_gateway_is_ready(monkeypatch, tmp_path):
+    args = bridge.parser().parse_args(["--import-firefox", "--think"])
+    (tmp_path / ".venv/Scripts").mkdir(parents=True)
+    (tmp_path / ".venv/Scripts/python.exe").touch()
+    monkeypatch.setattr(bridge, "ROOT", tmp_path)
+    forwarded = []
+    monkeypatch.setenv("WSL_DISTRO_NAME", "kali-linux")
+    monkeypatch.setattr(bridge, "windows_python", lambda _: ["python.exe"])
+    monkeypatch.setattr(bridge, "windows_path", str)
+
+    def run(command, **kwargs):
+        forwarded.append(command)
+        return type(
+            "Result", (), {"returncode": 0, "stdout": '{"api_url":"http://127.0.0.1:8001"}'}
+        )()
+
+    monkeypatch.setattr(bridge.subprocess, "run", run)
+    monkeypatch.setattr(bridge, "ensure_relay", lambda *_: None)
+    monkeypatch.setattr(
+        bridge, "http_json", lambda _port, path, **kwargs: (200, {"alive": True, "ready": True})
+    )
+    bridge.ensure_gateway(args)
+    assert len(forwarded) == 1
+    assert "--import-firefox" in forwarded[0] and "--think" in forwarded[0]
+
+
 @pytest.mark.parametrize(
     "url",
     [
@@ -59,7 +130,8 @@ def test_browser_token_is_kept_out_of_process_arguments(monkeypatch, tmp_path):
     assert "PRIVATE" in captured["input"]
 
 
-def test_full_history_policy_preserves_tools_and_source(tmp_path):
+@pytest.mark.parametrize("timeout", [60, 900, 1800])
+def test_full_history_policy_preserves_tools_and_source(tmp_path, timeout):
     package = tmp_path / "harness"
     entry = package / "lib/bin.js"
     source = package / "node_modules/@deepseek-ai/dsh-agent-presets/presets/standard"
@@ -74,15 +146,24 @@ def test_full_history_policy_preserves_tools_and_source(tmp_path):
 
     - id: tool-result-pruner
       name: '@deepseek-ai/dsh-compaction-tool-result-pruner'
+- id: tool-web
+  config:
+    searchTimeoutMs: 60000
 """
     (source / "agent.cordis.yml").write_text(original)
-    target = bridge.full_history_presets(tmp_path / "managed", entry)
+    target = bridge.full_history_presets(
+        tmp_path / "managed", entry, request_timeout_seconds=timeout
+    )
     changed = (target / "standard/agent.cordis.yml").read_text()
     assert "project-memory" in changed and "archiveRoot" in changed
     assert (tmp_path / "managed/target-browser/index.mjs").is_file()
     assert "@deepseek-ai/dsh-compaction-basic" not in changed
     assert "- id: tool-result-pruner\n      disabled: true" in changed
     assert "name: '@deepseek-ai/dsh-tool-fs'" in changed
+    expected = bridge.transport_timeout_ms(timeout)
+    assert f'"requestTimeoutMs": {expected}' in changed
+    assert f'"idleTimeoutMs": {expected}' in changed
+    assert f"searchTimeoutMs: {expected}" in changed
     assert (source / "agent.cordis.yml").read_text() == original
 
 
@@ -138,7 +219,9 @@ def test_overlay_has_full_answer_budget_and_no_embedded_key(tmp_path, monkeypatc
     assert value[3] == {"id": "web-search-deepseek", "disabled": True}
     assert value[4] == {"id": "web", "config": {"searchProvider": "deepbridge-website"}}
     assert Path(value[5]["insert"][0]["name"]).parent.name == "website-search"
-    assert Path(value[5]["insert"][1]["name"]).parent.name == "target-browser"
+    entries = {row["id"]: row for row in value[5]["insert"]}
+    assert Path(entries["deepbridge-target-browser"]["name"]).parent.name == "target-browser"
+    assert Path(entries["deepbridge-recovery-ui"]["name"]).parent.name == "recovery-ui"
     assert "PRIVATE" not in path.read_text()
 
 

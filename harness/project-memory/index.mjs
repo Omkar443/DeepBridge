@@ -1,3 +1,4 @@
+import {publishRecovery} from '../recovery-ui/notices.mjs';
 import {CompactionEngine, CompactionId, compactCheckpointSource,
   toolPairingBalancedBefore, toolPairingBalancedAfter} from '@deepseek-ai/dsh-compaction';
 import {createUserMessage, HarnessError} from '@deepseek-ai/dsh-llm';
@@ -5,8 +6,9 @@ import {defineTool} from '@deepseek-ai/dsh-tools';
 import {randomUUID} from 'node:crypto';
 import {ProjectStore, chars, messageOf, wireRequest} from './store.mjs';
 import {itemId, handoffText, decisionRecords, recentContinuity} from './rules.mjs';
-import {gatewayStream, sessionIdentity} from './transport.mjs';
+import {deadlineOptions, gatewayStream, sessionIdentity} from './transport.mjs';
 import {contextBudget, needsHandoff} from './budget.mjs';
+import {AgentRegistry, BoundedMap, StoreOwners} from './resources.mjs';
 
 export const POLICY = `DeepBridge preserves original evidence in a durable project archive.
 Working context rolls over at safe tool boundaries; older content is NOT automatically present.
@@ -57,9 +59,10 @@ export default class ProjectMemory extends CompactionEngine {
     if (!config?.archiveRoot || !/^http:\/\/127\.0\.0\.1:\d+$/.test(config.gateway))
       throw new Error('Project memory requires a private archive root and loopback gateway');
     this.config = config;
-    this.stores = new Map(); this.agents = new Map(); this.budgets = new Map(); this.retries = new WeakMap();
+    this.stores = new StoreOwners(); this.agents = new AgentRegistry();
+    this.budgets = new BoundedMap(); this.retries = new WeakMap();
     this.handoffGrace = new WeakSet();
-    ctx.on('dispose', () => { for (const store of this.stores.values()) store.close(); });
+    ctx.on('dispose', () => { this.stores.close(); this.agents.clear(); this.budgets.clear(); });
     ctx.systemPrompt.section({name: 'deepbridge-project-memory', order: 650, text: POLICY});
     ctx.systemPrompt.context({name: 'deepbridge-project-index', order: 650, text: ({agent}) => {
       if (!agent || agent.options.provider !== 'seekbridge') return '';
@@ -76,13 +79,21 @@ export default class ProjectMemory extends CompactionEngine {
       // Never append a user-role housekeeping request: it steals the task.
       return next();
     });
-    ctx.on('agent/turn-stopping', ({agent}) => { this.store(agent).archive(agent.session); });
+    ctx.on('agent/turn-stopping', ({agent}) => {
+      try { this.store(agent).archive(agent.session); }
+      finally { this.agents.delete(agent.session.id); this.budgets.delete(agent.session.id); }
+    });
+    ctx.on('agent/disposed', ({agent}) => {
+      this.agents.delete(agent.session.id); this.budgets.delete(agent.session.id);
+      this.retries.delete(agent); this.handoffGrace.delete(agent);
+    });
     ctx.on('llm/stream', (options, next) => this.preflight(options, next));
     ctx.on('agent/request-error', async ({agent, failure, turn, step, signal}, next) => {
       if (!['DEEPBRIDGE_HANDOFF', 'CONTEXT_WINDOW_EXCEEDED'].includes(failure.code)) return next();
       const key = `${turn}/${step}`;
       if (this.retries.get(agent) === key) return next();
       this.retries.set(agent, key);
+      publishRecovery(agent,{reason:'working_context_handoff',attempt:1});
       const changed = await this.compactIfNeeded(agent, failure.code, signal);
       // The configured threshold is advisory. If a safe span cannot shrink, a request
       // still fitting the hard limit must not fail in a futile handoff loop.
@@ -117,8 +128,12 @@ export default class ProjectMemory extends CompactionEngine {
   store(agent) {
     const cwd = agent.session.header.cwd;
     if (!cwd) throw new Error('Project workspace identity is missing');
-    if (!this.stores.has(cwd)) this.stores.set(cwd, new ProjectStore(this.config.archiveRoot, cwd));
-    return this.stores.get(cwd);
+    return this.stores.get(cwd, () => new ProjectStore(this.config.archiveRoot, cwd));
+  }
+  storeLease(agent) {
+    const cwd = agent.session.header.cwd;
+    if (!cwd) throw new Error('Project workspace identity is missing');
+    return this.stores.lease(cwd, () => new ProjectStore(this.config.archiveRoot, cwd));
   }
   async memory(args, agent) {
     const store = this.store(agent); store.archive(agent.session);
@@ -166,8 +181,8 @@ export default class ProjectMemory extends CompactionEngine {
     }
     return store.write(id, args.revision, value);
   }
-  async budget(options, signal) {
-    try { return await contextBudget(options, this.config.gateway, signal); }
+  async budget(options, signal, onRecovery) {
+    try { return await contextBudget(options, this.config.gateway, signal, undefined, {onRecovery}); }
     catch (error) { throw new HarnessError(error.message, error.code || 'TRANSPORT'); }
   }
   async *preflight(options, next) {
@@ -175,9 +190,12 @@ export default class ProjectMemory extends CompactionEngine {
     if (!agent || options.purpose || options.provider !== 'seekbridge' || options.model !== 'deepseek-ui-harness') {
       yield* next(); return;
     }
-    const store = this.store(agent); store.archive(agent.session);
-    const budget = await this.budget(options, options.signal);
+    const lease = this.storeLease(agent);
+    try {
+    const store = lease.value; store.archive(agent.session);
+    const budget = await this.budget(options, options.signal, notice=>publishRecovery(agent,notice));
     this.budgets.set(agent.session.id, budget);
+    if (budget.recovery_reason) publishRecovery(agent,{reason:budget.recovery_reason,attempt:1});
     const canReduce = this.selection(agent.session) !== null || (!budget.fits && this.selection(agent.session, true) !== null);
     const grace = this.handoffGrace.delete(agent);
     if (needsHandoff(budget) && canReduce && !(grace && budget.fits)) {
@@ -195,9 +213,11 @@ export default class ProjectMemory extends CompactionEngine {
     }
     yield* gatewayStream(options, {gateway: this.config.gateway,
       session: sessionIdentity(store.project, agent.session.id), epoch,
-      requestTimeoutMs: this.config.requestTimeoutMs ?? 1530000,
-      idleTimeoutMs: this.config.idleTimeoutMs ?? 180000});
+      onRecovery:notice=>publishRecovery(agent,notice),
+      ...deadlineOptions(this.config, budget)});
+    } finally { lease.release(); }
   }
+
   selection(session, completedExchange = false) {
     const nodes = session.surface.nodes;
     // Retain at least the newest two messages, expanding to a complete tool exchange.
@@ -244,7 +264,9 @@ export default class ProjectMemory extends CompactionEngine {
   }
   async compactRegion(start, end, agent, signal, sourceCommandId, pageCompleted = false, minimumSavings = 0) {
     signal?.throwIfAborted();
-    const session = agent.session, store = this.store(agent);
+    const lease = this.storeLease(agent);
+    try {
+    const session = agent.session, store = lease.value;
     store.archive(session);
     await this.ctx.sessions.flush(session); // Original evidence durable before replacement.
     signal?.throwIfAborted();
@@ -335,5 +357,6 @@ export default class ProjectMemory extends CompactionEngine {
     store.archive(session);
     return {compactionId, startSeq: startEvent.seq, summarySeq: summaryEvent.seq, endSeq: endEvent.seq,
       summary, shadowedRange: {start, end}, shadowedSeqs, shadowedTokenCount};
+    } finally { lease.release(); }
   }
 }

@@ -130,6 +130,9 @@ async def test_basic_and_lowercase_bearer_credential_parts_never_reach_evidence(
     manager = TargetBrowserManager(tmp_path / "profiles", headless=True)
     session = SimpleNamespace(
         context=Context(),
+        research_context=None,
+        research_auth_headers={},
+        origin_auth_headers={},
         secret_values=[],
         auth_headers={
             "authorization": "basic dXNlcjpwYXNzd29yZA==",

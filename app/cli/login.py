@@ -65,7 +65,7 @@ async def manual_login(
                 + (
                     "Saving and closing the login window."
                     if close_when_verified
-                    else "Close the Chromium window when finished."
+                    else "Close the browser window when finished."
                 ),
                 flush=True,
             )
@@ -85,7 +85,7 @@ async def manual_login(
     script = f"({LOGIN_OBSERVER})({config})"
     await context.add_init_script(script=script)
     print(
-        "Complete normal login in Chromium. "
+        f"Complete normal login in {settings.browser_channel}. "
         + (
             "The window closes only after login is verified. "
             if close_when_verified

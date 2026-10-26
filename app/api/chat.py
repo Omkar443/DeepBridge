@@ -8,6 +8,7 @@ import anyio
 from fastapi import APIRouter, Request
 from fastapi.responses import StreamingResponse
 
+from app.deepseek.network import wait_for_transport
 from app.errors import (
     CONTROL_BLOCKS,
     GatewayError,
@@ -29,6 +30,7 @@ router = APIRouter()
 @router.post("/v1/chat/completions")
 @router.post("/chat/completions", include_in_schema=False)
 async def chat(body: ChatRequest, request: Request):
+    body._cancel_event = getattr(request.state, "client_disconnected", None)
     require_storage(request.app.state.settings)
     request.state.harness_request = body.model == "deepseek-ui-harness"
     request.state.context_mode = "conversation-extension" if body.conversation_id else "stateless"
@@ -60,7 +62,19 @@ async def chat(body: ChatRequest, request: Request):
     prompt_bytes = len(body._serialized_prompt.encode("utf-8"))
     if prompt_bytes > request.app.state.settings.context_budget_bytes:
         raise context_bytes_exceeded(prompt_bytes, request.app.state.settings.context_budget_bytes)
-    if not request.app.state.manager.alive:
+    manager = request.app.state.manager
+    if not manager.alive or (
+        manager.error
+        and request.app.state.pool.available.empty()
+        and request.app.state.scheduler.active == 0
+    ):
+        await wait_for_transport(
+            manager,
+            request.app.state.pool,
+            request.app.state.settings,
+            request.state.accepted + request.app.state.settings.request_timeout_seconds,
+        )
+    if not manager.alive:
         raise GatewayError(
             "browser_unavailable", "Browser is unavailable; inspect startup diagnostics."
         )
@@ -88,25 +102,9 @@ async def chat(body: ChatRequest, request: Request):
     )
 
     async def while_connected(awaitable):
-        async def disconnected():
-            while True:
-                if (await request.receive())["type"] == "http.disconnect":
-                    return
-
-        producing = asyncio.create_task(awaitable)
-        watching = asyncio.create_task(disconnected())
-        try:
-            finished, _ = await asyncio.wait(
-                [producing, watching], return_when=asyncio.FIRST_COMPLETED
-            )
-            if producing not in finished:
-                raise GatewayError("client_disconnected", "Client disconnected.", 499)
-            return producing.result()
-        finally:
-            watching.cancel()
-            producing.cancel()
-            with anyio.CancelScope(shield=True):
-                await asyncio.gather(producing, watching, return_exceptions=True)
+        # The ASGI middleware owns cancellation from readiness through final
+        # response delivery. Do not race it with a second receive/cancel owner.
+        return await awaitable
 
     if not body.stream:
 
@@ -177,11 +175,25 @@ async def chat(body: ChatRequest, request: Request):
             yield {}, "stop"
 
     normalized = payloads()
-    # Fail before HTTP 200 when acquisition/login/first-content fails.
+    managed_notices = bool(request.headers.get("x-deepbridge-session"))
+
+    def notice_event(notice):
+        if managed_notices:
+            return encode_sse(
+                {
+                    "object": "seekbridge.recovery",
+                    "reason": notice.reason,
+                    "attempt": notice.attempt,
+                }
+            )
+        return f": seekbridge retry attempt={notice.attempt} reason={notice.reason}\n\n"
+
+    # Ordinary clients retain pre-header error semantics. Managed clients can
+    # receive typed recovery events immediately, followed by typed SSE failure.
     notices = []
     try:
         first = await while_connected(anext(normalized))
-        while isinstance(first, RetryNotice):
+        while isinstance(first, RetryNotice) and not managed_notices:
             notices.append(first)
             first = await while_connected(anext(normalized))
     except BaseException:
@@ -197,8 +209,11 @@ async def chat(body: ChatRequest, request: Request):
             )
             timings["first_sse_ms"] = (perf_counter() - request.state.accepted) * 1000
             for notice in notices:
-                yield (f": seekbridge retry attempt={notice.attempt} reason={notice.reason}\n\n")
-            yield encode_sse(chunk(request_id, created, first[0], first[1], model=body.model))
+                yield notice_event(notice)
+            if isinstance(first, RetryNotice):
+                yield notice_event(first)
+            else:
+                yield encode_sse(chunk(request_id, created, first[0], first[1], model=body.model))
             while True:
                 if pending is None:
                     pending = asyncio.create_task(anext(normalized))
@@ -217,7 +232,7 @@ async def chat(body: ChatRequest, request: Request):
                     break
                 pending = None
                 if isinstance(item, RetryNotice):
-                    yield (f": seekbridge retry attempt={item.attempt} reason={item.reason}\n\n")
+                    yield notice_event(item)
                     continue
                 delta, finish = item
                 yield encode_sse(chunk(request_id, created, delta, finish, model=body.model))
@@ -228,23 +243,15 @@ async def chat(body: ChatRequest, request: Request):
         finally:
             with anyio.CancelScope(shield=True):
                 if pending is not None:
-                    pending.cancel()
+                    if not pending.done() and not pending.cancelling():
+                        pending.cancel()
                     await asyncio.gather(pending, return_exceptions=True)
                 await normalized.aclose()
                 await source.aclose()
 
     class DeadlineResponse(StreamingResponse):
         async def __call__(self, scope, receive, send):
-            # Always listen for disconnects, including while waiting for a DOM event.
-            async with anyio.create_task_group() as group:
-
-                async def pump():
-                    await self.stream_response(send)
-                    group.cancel_scope.cancel()
-
-                group.start_soon(pump)
-                await self.listen_for_disconnect(receive)
-                group.cancel_scope.cancel()
+            await self.stream_response(send)
             if self.background is not None:
                 await self.background()
 

@@ -13,8 +13,10 @@ from app.deepseek import selectors
 from app.deepseek.adapter import DeepSeekUIAdapter
 from app.deepseek.challenges import CONTROL_PATTERNS
 from app.deepseek.delta import DeltaAccumulator
+from app.deepseek.network import navigate
+from app.deepseek.observer import status_metadata
 from app.errors import CONTROL_BLOCKS, GatewayError
-from app.protocol.events import ReasoningDelta
+from app.protocol.events import ReasoningDelta, RetryNotice
 
 
 class BrowserWorker:
@@ -27,6 +29,7 @@ class BrowserWorker:
         self.id, self.page, self.settings = worker_id, page, settings
         self.adapter = DeepSeekUIAdapter(page, settings)
         self.state = WorkerState.STARTING
+        self.lease_active = False
         self.block_reason: str | None = None
         self.ui_reload_attempted = False
         self.submission = SubmissionState.PRE_SUBMIT
@@ -113,7 +116,7 @@ class BrowserWorker:
         search_enabled: bool = False,
         resend_rejected: bool = False,
         before_submit=None,
-    ) -> AsyncIterator[str | ReasoningDelta]:
+    ) -> AsyncIterator[str | ReasoningDelta | RetryNotice]:
         acc = DeltaAccumulator()
         reasoning_acc = DeltaAccumulator()
         reasoning_conflicted = False
@@ -146,7 +149,7 @@ class BrowserWorker:
                 ):
                     raise
                 self.timings["prompt_entry_recovery"] = "reload_before_send"
-                response = await self.page.reload(wait_until="domcontentloaded")
+                response = await navigate(self.page, self.settings, self.page.url, reload=True)
                 if response is not None and response.status >= 400:
                     raise exc
                 await self.adapter.ensure_ready()
@@ -210,8 +213,20 @@ class BrowserWorker:
                     if resend_rejected:
                         await self.adapter.resend_prompt(prompt)
                     else:
-                        await self.adapter.send_prompt()
+                        try:
+                            await self.adapter.send_prompt()
+                        except GatewayError as exc:
+                            if exc.kind == "prompt_send_not_dispatched":
+                                self.submission = SubmissionState.PRE_SUBMIT
+                                raise
+                            if exc.kind != "prompt_submission_timeout":
+                                raise
+                            # A real click timeout is not proof of a failed Send.
+                            # Keep this observer attached and collect its answer.
+                            self.timings["submission_recovery"] = "observe_uncertain_send"
             except TimeoutError:
+                if self.adapter.submission_stage == "send_pending":
+                    self.submission = SubmissionState.PRE_SUBMIT
                 raise GatewayError("request_timeout", "Prompt submission timed out.", 504) from None
             submitted = perf_counter()
             try:
@@ -227,23 +242,102 @@ class BrowserWorker:
             first_deadline = submitted + self.settings.first_content_timeout_seconds
             first = True
             idle_deadline = submitted + self.settings.generation_idle_timeout_seconds
+            next_probe = submitted + self.settings.observer_reconcile_interval_seconds
+            grace_used = False
+            recovery_until = submitted
             while True:
-                remaining = (
-                    min(generation_deadline, first_deadline if first else idle_deadline)
-                    - perf_counter()
+                phase_deadline = min(
+                    generation_deadline, first_deadline if first else idle_deadline
                 )
+                event = None
                 try:
-                    if remaining <= 0:
-                        raise TimeoutError
-                    event = await asyncio.wait_for(self.adapter.observer.queue.get(), remaining)
-                except TimeoutError:
+                    event = self.adapter.observer.queue.get_nowait()
+                except asyncio.QueueEmpty:
+                    remaining = min(phase_deadline, next_probe) - perf_counter()
+                    if remaining > 0:
+                        try:
+                            event = await asyncio.wait_for(
+                                self.adapter.observer.queue.get(), remaining
+                            )
+                        except TimeoutError:
+                            pass
+                if event is None:
+                    # Pull this exact run's current snapshot even if a callback
+                    # was lost or virtual rows were remounted. Never resubmit,
+                    # reload, or count a busy flag/heartbeat as model progress.
+                    if perf_counter() < generation_deadline:
+                        try:
+                            async with asyncio.timeout(
+                                min(
+                                    self.settings.observer_reconcile_timeout_seconds,
+                                    max(0, generation_deadline - perf_counter()),
+                                )
+                            ):
+                                state, recovered = await self.adapter.observer.reconcile()
+                            self.timings["observer_reconciliations"] = (
+                                self.timings.get("observer_reconciliations", 0) + 1
+                            )
+                            if state:
+                                self.timings["observer_last_probe"] = state
+                            if recovered:
+                                self.timings["observer_recovered_events"] = (
+                                    self.timings.get("observer_recovered_events", 0) + 1
+                                )
+                        except Exception:
+                            self.timings["observer_probe_failures"] = (
+                                self.timings.get("observer_probe_failures", 0) + 1
+                            )
+                    next_probe = perf_counter() + self.settings.observer_reconcile_interval_seconds
+                    try:
+                        event = self.adapter.observer.queue.get_nowait()
+                    except asyncio.QueueEmpty:
+                        pass
+                if event is None:
+                    if perf_counter() < phase_deadline:
+                        continue
+                    # A temporary network stall may resolve without another Send.
+                    # One grace window for the entire turn, never reset by busy
+                    # controls, polling or repeated offline/online notifications.
+                    grace = min(
+                        self.settings.network_response_grace_seconds,
+                        max(0, generation_deadline - perf_counter()),
+                    )
+                    if not grace_used and grace > 0:
+                        grace_used = True
+                        self.timings["network_response_recovery"] = "wait_existing_response"
+                        self.timings["network_response_grace_seconds"] = grace
+                        recovery_until = perf_counter() + grace
+                        if first:
+                            first_deadline = recovery_until
+                        else:
+                            idle_deadline = recovery_until
+                        yield RetryNotice(1, "network_wait_existing_response")
+                        continue
                     kind = "generation_timeout"
                     if first and first_deadline < generation_deadline:
                         kind = "first_content_timeout"
                     elif not first and idle_deadline < generation_deadline:
                         kind = "generation_idle_timeout"
+                    elapsed = round(perf_counter() - submitted, 1)
+                    self.timings["timeout_generation_seconds"] = elapsed
+                    messages = {
+                        "first_content_timeout": (
+                            "No new answer or visible thinking was captured after submission"
+                        ),
+                        "generation_idle_timeout": (
+                            "No new response content or visible thinking arrived "
+                            "before the idle deadline"
+                        ),
+                        "generation_timeout": "The overall generation/request deadline expired",
+                    }
                     raise GatewayError(
-                        kind, "DeepSeek generation exceeded its timeout.", 504
+                        kind,
+                        f"{messages[kind]} ({elapsed} seconds since Send). "
+                        "The existing response was checked without resending. "
+                        "Submission outcome may be uncertain; the prompt was not "
+                        "automatically replayed. The bounded recovery window ended; "
+                        "the chat checkpoint is preserved for continuation.",
+                        504,
                     ) from None
                 if event["type"] == "error":
                     kind = event["error"]
@@ -296,7 +390,10 @@ class BrowserWorker:
                 delta = acc.update(event["text"], final=event["type"] == "done")
                 if reasoning or delta or progressed:
                     first = False
-                    idle_deadline = perf_counter() + self.settings.generation_idle_timeout_seconds
+                    idle_deadline = max(
+                        recovery_until,
+                        perf_counter() + self.settings.generation_idle_timeout_seconds,
+                    )
                     self.submission = SubmissionState.STREAMING
                 if reasoning:
                     self.timings.setdefault("ttfr_ms", (perf_counter() - submitted) * 1000)
@@ -309,11 +406,13 @@ class BrowserWorker:
                     self.timings["generation_ms"] = (perf_counter() - submitted) * 1000
                     break
         except GatewayError as exc:
+            if self.adapter.submission_stage == "send_pending" and not resend_rejected:
+                self.submission = SubmissionState.PRE_SUBMIT
             if exc.kind.endswith("timeout"):
                 try:
                     async with asyncio.timeout(2):
-                        self.timings["observer_at_failure"] = await self.page.evaluate(
-                            "window.__gatewayObserver?.status?.() || null"
+                        self.timings["observer_at_failure"] = status_metadata(
+                            await self.page.evaluate("window.__gatewayObserver?.status?.() || null")
                         )
                 except Exception:
                     pass

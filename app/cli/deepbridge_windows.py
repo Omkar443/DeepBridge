@@ -39,6 +39,10 @@ def ensure_relay_owner(args, target_port):
                     str(args.relay_port),
                 ],
                 cwd=ROOT,
+                env={
+                    **os.environ,
+                    "SEEKBRIDGE_RUNTIME_LOG": str(ROOT / ".data/deepbridge-relay-owner.log"),
+                },
                 stdin=subprocess.DEVNULL,
                 stdout=log,
                 stderr=log,
@@ -67,13 +71,19 @@ def ensure(args) -> dict:
 
     with ProjectLock(ROOT / ".data/deepbridge-bootstrap.lock"):
         current = rpc(RUNTIME)
-        if current and not args.login:
+        importing = getattr(args, "import_firefox", False)
+        if current and not args.login and not importing:
             return {"running": True, "reused": True, "api_url": current["api_url"]}
+        source_profile = None
+        if importing:
+            from app.cli.firefox_profiles import discover_firefox_profile
+
+            source_profile = discover_firefox_profile()
         log_path = ROOT / ".data/deepbridge-gateway.log"
         if log_path.exists() and log_path.stat().st_size > 4 * 1024 * 1024 and not current:
             log_path.replace(log_path.with_suffix(".previous.log"))
         with log_path.open("a", encoding="utf-8") as log:
-            if args.login:
+            if args.login or importing:
                 with contextlib.redirect_stdout(log):
                     stop_owned()
             environment = os.environ.copy()
@@ -85,11 +95,16 @@ def ensure(args) -> dict:
                 SEEKBRIDGE_WSL_USER=args.user,
                 PYTHONUTF8="1",
                 PYTHONIOENCODING="utf-8",
+                SEEKBRIDGE_RUNTIME_LOG=str(log_path),
             )
+            if args.browser:
+                environment["BROWSER_CHANNEL"] = args.browser
             # A separate Windows owner retains the WSL interop lifetime.
             command = [sys.executable, str(ROOT / "seekbridge.py"), "--start"]
             if args.login:
                 command.insert(2, "--login")
+            if importing:
+                command[2:2] = ["--import-firefox", str(source_profile)]
             process = spawn_background(
                 command,
                 cwd=ROOT,
@@ -109,8 +124,12 @@ def main(argv=None) -> int:
     parser.add_argument("--api-port", type=int, default=8001)
     parser.add_argument("--relay-port", type=int, default=8002)
     parser.add_argument("--login", action="store_true")
+    parser.add_argument("--import-firefox", action="store_true")
     parser.add_argument("--think", action="store_true")
+    parser.add_argument("--browser", choices=["chromium", "chrome", "msedge"])
     args = parser.parse_args(argv)
+    if args.login and args.import_firefox:
+        parser.error("Use either --login or --import-firefox.")
     if os.name != "nt":
         parser.error("This helper runs through Windows Python, not Linux Python")
     if not 1 <= args.api_port <= 65535 or not 1 <= args.relay_port <= 65535:

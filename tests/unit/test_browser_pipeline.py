@@ -240,15 +240,20 @@ async def test_submission_timeout_identifies_phase_without_exposing_prompt(page,
     # In the send case, give normal prompt entry enough time to settle so a
     # loaded renderer cannot fail the wrong phase before the disabled Send test.
     adapter = DeepSeekUIAdapter(
-        page, Settings(_env_file=None, prompt_fill_timeout_seconds=0.2 if phase == "fill" else 2)
+        page,
+        Settings(
+            _env_file=None,
+            network_retry_delay_seconds=0,
+            prompt_fill_timeout_seconds=0.2 if phase == "fill" else 2,
+        ),
     )
     with pytest.raises(GatewayError) as caught:
         await adapter.submit_prompt("PRIVATE_PROMPT_CONTENT")
     assert caught.value.kind == (
-        "prompt_fill_timeout" if phase == "fill" else "prompt_submission_timeout"
+        "prompt_fill_timeout" if phase == "fill" else "prompt_send_not_dispatched"
     )
     assert "PRIVATE_PROMPT_CONTENT" not in caught.value.message
-    assert adapter.submission_stage == phase
+    assert adapter.submission_stage == (phase if phase == "fill" else "send_pending")
     assert await page.locator('[data-role="assistant"]').count() == 0
 
 
@@ -502,6 +507,7 @@ async def test_thinking_cannot_keep_a_stalled_generation_alive(page):
             _env_file=None,
             generation_idle_timeout_seconds=0.1,
             generation_timeout_seconds=5,
+            network_response_grace_seconds=0,
         ),
     )
     await worker.adapter.observer.bind()
@@ -730,7 +736,12 @@ async def test_first_content_timeout(page):
     worker = BrowserWorker(
         "one",
         page,
-        Settings(_env_file=None, first_content_timeout_seconds=0.02, generation_timeout_seconds=1),
+        Settings(
+            _env_file=None,
+            first_content_timeout_seconds=0.02,
+            generation_timeout_seconds=1,
+            network_response_grace_seconds=0,
+        ),
     )
     await worker.adapter.observer.bind()
     with pytest.raises(GatewayError) as exc:
@@ -741,10 +752,25 @@ async def test_first_content_timeout(page):
 
 @pytest.mark.browser
 @pytest.mark.parametrize("unready", [False, True])
-async def test_normal_verification_resolution_wakes_readiness_without_navigation(page, unready):
+async def test_normal_verification_resolution_wakes_readiness_without_navigation(
+    page, unready, monkeypatch
+):
+    from app.deepseek.network import navigate
+
+    async def fixture_navigation(page, settings, url, **kwargs):
+        # Exercise a short DOM readiness deadline after successful navigation.
+        # A 50ms network deadline can fail first on a loaded Windows runner and
+        # correctly produces network_unavailable instead of ui_not_ready.
+        navigation_settings = settings.model_copy(
+            update={"page_ready_timeout_seconds": UI_TEST_TIMEOUT}
+        )
+        return await navigate(page, navigation_settings, url, **kwargs)
+
+    monkeypatch.setattr("app.deepseek.adapter.navigate", fixture_navigation)
     settings = Settings(
         _env_file=None,
         watchdog_interval_seconds=3600,
+        network_recovery_attempts=0,
         page_ready_timeout_seconds=0.05 if unready else 20,
     )
     pool, metrics = WorkerPool(), Metrics()
@@ -789,7 +815,10 @@ async def test_normal_verification_resolution_wakes_readiness_without_navigation
 @pytest.mark.browser
 async def test_unclassified_missing_input_refreshes_same_page_once(page):
     settings = Settings(
-        _env_file=None, watchdog_interval_seconds=3600, page_ready_timeout_seconds=0.05
+        _env_file=None,
+        watchdog_interval_seconds=3600,
+        page_ready_timeout_seconds=1,
+        network_recovery_attempts=0,
     )
     pool, metrics = WorkerPool(), Metrics()
     manager = BrowserManager(settings, pool, metrics)

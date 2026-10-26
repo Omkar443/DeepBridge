@@ -106,6 +106,7 @@ if (!passed) writeFileSync(join(work, 'synthetic-final.txt'), stdout);
 const report = {passed, ...result, verdict, batch, finalMatches, verifiedWriteMatches: written === expected,
   handoffs: workflow?.handoffs ?? 0, reasonKind: workflow?.reasonKind, failureCode: workflow?.failureCode,
   progressNotes: workflow?.progressNotes?.length ?? 0, readCalls: workflow?.readCalls ?? null,
+  recoveryNotices: workflow?.recoveryNotices ?? 0,
   maximumParallelCalls: workflow?.maximumParallelCalls ?? null,
   stages: markers.length, fullToolResultChars:
   markers.reduce((n, _, i) => n + readFileSync(join(work, `stage-${i}.txt`), 'utf8').length, 0),

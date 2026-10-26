@@ -13,10 +13,16 @@ class TargetLogin:
         return {
             "session_id": sid,
             "origin": session.origin,
+            "account_label": getattr(session, "account_label", "default"),
+            "role_label": getattr(session, "role_label", ""),
+            "account_confirmation_required": getattr(
+                session, "account_confirmation_required", False
+            ),
             "login_id": session.login_id,
             "state": session.login_state,
             "manual_login": session.manual,
-            "authentication_verified": False,
+            "authentication_verified": None,
+            "authentication_state": "unverified",
             "message": "Ready means the human finished login; verify access with scoped evidence.",
         }
 
@@ -36,12 +42,11 @@ class TargetLogin:
         session = self.session(sid)
         url = scoped_url(session.origin, path)
         async with self._action_lock(session):
+            session.login_path = path
+            await self._ensure_target_page(sid, session)
             if session.login_state == "pending":
                 return self.login_status(sid)
-            if session.page.is_closed():
-                raise GatewayError(
-                    "browser_unavailable", "Use open to reopen the target profile.", 503
-                )
+            await self._close_research(session)
             # Remove active testing scripts BEFORE enabling unrestricted human SSO.
             await session.page.goto("about:blank")
             for extra in session.context.pages:
@@ -65,7 +70,13 @@ class TargetLogin:
             async def review():
                 try:
                     async with asyncio.timeout(self.login_timeout):
-                        ready = await self.login_reviewer({"target": session.origin})
+                        ready = await self.login_reviewer(
+                            {
+                                "target": session.origin,
+                                "account_label": getattr(session, "account_label", "default"),
+                                "role_label": getattr(session, "role_label", ""),
+                            }
+                        )
                     state = "ready" if ready else "cancelled"
                 except TimeoutError:
                     state = "expired"
@@ -91,9 +102,18 @@ class TargetLogin:
             raise GatewayError(
                 "login_changed", "The login request changed; read status again.", 409
             )
+        if session.context_closed or session.page_crashed or session.page.is_closed():
+            async with self._action_lock(session):
+                await self._ensure_target_page(sid, session)
+            if login_id != session.login_id:
+                # A destroyed profile invalidated the old readiness dialog.
+                # Reopen the human flow internally; the waiter receives its new
+                # locator instead of needing a separate model/user repair turn.
+                return await self.begin_login(sid, session.login_path)
+            return self.login_status(sid)
         if session.login_state == "pending":
             try:
-                await asyncio.wait_for(asyncio.shield(session.login_event.wait()), wait_seconds)
+                await asyncio.wait_for(session.login_event.wait(), wait_seconds)
             except TimeoutError:
                 pass
         return self.login_status(sid)
@@ -106,8 +126,13 @@ class TargetLogin:
                 raise GatewayError(
                     "login_changed", "Read the current login state before resuming.", 409
                 )
-            if session.page.is_closed():
-                raise GatewayError("browser_unavailable", "Reopen the target profile first.", 503)
+            await self._ensure_target_page(sid, session)
+            if login_id != session.login_id:
+                raise GatewayError(
+                    "login_changed",
+                    "The browser was restored; confirm the current login flow.",
+                    409,
+                )
             if session.login_task and not session.login_task.done():
                 session.login_task.cancel()
             session.login_state, session.manual = "ready", False

@@ -46,7 +46,12 @@ def main():
     login = "--login" in sys.argv
     root.title("Harness — finish target login" if login else "Harness — approve ONE target action")
     root.geometry("780x540")
-    root.attributes("-topmost", not login)
+    root.attributes("-topmost", True)
+    if login:
+        # A background service must make the human login handoff discoverable.
+        # Bring it forward once, then let Chromium remain usable while logging in.
+        root.after(1500, lambda: root.attributes("-topmost", False))
+        root.after(100, root.lift)
     tk.Label(
         root,
         text=(

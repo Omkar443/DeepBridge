@@ -6,30 +6,58 @@
   const baseline = Math.max(0, document.querySelectorAll(assistant).length - (replaceRejected ? 1 : 0));
   const reasoningBaseline = document.querySelectorAll(reasoningSelector).length;
   const userSelector = '[data-role="user"], [data-message-author-role="user"], .ds-user-message, .ds-message';
-  const oldUsers = new Set(document.querySelectorAll(userSelector));
+  const isUser = el => !el.matches(assistant) && !el.querySelector(assistant) &&
+    !el.matches(reasoningSelector) && !el.querySelector(reasoningSelector);
+  const userText = el => {
+    const copy=el.cloneNode(true);
+    copy.querySelectorAll('button,[role="button"],svg,textarea,.ds-tooltip,[role="tooltip"]')
+      .forEach(node=>node.remove());
+    return copy.textContent.replace(/\s+/g,' ').trim();
+  };
+  // Virtual lists reuse connected nodes for DIFFERENT messages. Identity alone
+  // cannot say that a node still represents the old user turn.
   const normalizedPrompt = typeof submittedPrompt === 'string' ? submittedPrompt.replace(/\s+/g,' ').trim() : null;
+  // Only rows already equal to THIS prompt need exclusion. Do not retain every
+  // historical string or strongly own rows that native virtualization unmounts.
+  const {hadOldUsers, oldSamePrompt} = (() => {
+    const rows=[...document.querySelectorAll(userSelector)].filter(isUser);
+    return {hadOldUsers:rows.length>0,
+      oldSamePrompt:new WeakSet(rows.filter(el=>normalizedPrompt && userText(el)===normalizedPrompt))};
+  })();
   let userAnchor = null;
+  let anchorEstablished = false;
   function locateUser() {
     if (!normalizedPrompt) return;
+    if (userAnchor?.isConnected && isUser(userAnchor) && userText(userAnchor) === normalizedPrompt) return;
+    userAnchor = null;
     const candidates = [...document.querySelectorAll(userSelector)].filter(el => {
-      if ((!replaceRejected && oldUsers.has(el)) || el.matches(assistant) || el.querySelector(assistant)) return false;
-      const copy = el.cloneNode(true);
-      copy.querySelectorAll('button,[role="button"],svg,textarea,.ds-tooltip,[role="tooltip"]')
-        .forEach(node => node.remove());
-      return copy.textContent.replace(/\s+/g,' ').trim() === normalizedPrompt;
+      if (!isUser(el) || (!replaceRejected && oldSamePrompt.has(el))) return false;
+      return userText(el) === normalizedPrompt;
     });
-    if (candidates.length) userAnchor = candidates[candidates.length-1];
+    if (candidates.length) {
+      userAnchor = candidates[candidates.length-1];
+      anchorEstablished = true;
+    }
   }
   const currentCandidates = (selector, count) => {
     const nodes = [...document.querySelectorAll(selector)];
-    return userAnchor?.isConnected ? nodes.filter(el =>
-      !!(userAnchor.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING)) : nodes.slice(count);
+    if (userAnchor?.isConnected) {
+      const nextUsers=[...document.querySelectorAll(userSelector)].filter(el=>isUser(el) &&
+        !!(userAnchor.compareDocumentPosition(el)&Node.DOCUMENT_POSITION_FOLLOWING));
+      return nodes.filter(el=>
+        !!(userAnchor.compareDocumentPosition(el)&Node.DOCUMENT_POSITION_FOLLOWING) &&
+        !nextUsers.some(user=>!!(user.compareDocumentPosition(el)&Node.DOCUMENT_POSITION_FOLLOWING)));
+    }
+    // After a real user anchor disappears, mounted-row counts cannot identify
+    // this response. Wait for its exact row; never adopt a historical answer.
+    return anchorEstablished || (normalizedPrompt && hadOldUsers) ? [] : nodes.slice(count);
   };
   let target = null, textObserver = null, timer = null, closed = false;
   let reasoningTarget = null, reasoningObserver = null, reasoning = '';
   let previous = '', lastChange = performance.now(), sawBusy = false, inflight = false;
   let pending = null, sequence = 0, contentRevision = 0, reasoningRevision = 0;
   let terminal = false;
+  let latestEvent = null, deliveryFailures = 0, recoveryScrolls = 0;
   let idleSince = null;
   const visible = el => {
     if (!el || getComputedStyle(el).visibility === 'hidden') return false;
@@ -54,12 +82,13 @@
     const item = pending;
     pending = null;
     try { await window.gatewaySnapshot(item); }
+    catch { deliveryFailures++; } // The bounded pull path can recover this exact snapshot.
     finally { inflight = false; if (pending && !closed) void flush(); }
   }
   function publish(type, text, error = null) {
     if (terminal) return;
     terminal = type === 'done' || type === 'error';
-    pending = {type, text: bufferContent && type !== 'done' ? '' : text, reasoning,
+    pending = latestEvent = {type, text: bufferContent && type !== 'done' ? '' : text, reasoning,
       content_revision: contentRevision, reasoning_revision: reasoningRevision,
       error, sequence: ++sequence, run_id: runId,
       rejected: ['message_frequency_rejected', 'chat_exhausted'].includes(error) && !previous && !reasoning &&
@@ -67,6 +96,28 @@
         !currentCandidates(reasoningSelector, reasoningBaseline).some(el => el.innerText.trim()) &&
         !currentCandidates(assistant, baseline).some(el =>
           el.innerText.trim() && !frequencyPattern.test(el.innerText.trim()))};
+    if(type === 'done' && anchorEstablished) {
+      // A public virtual list may expose only its tail. Retain proof of our own
+      // completed turn separately from the observer that the next Send replaces.
+      const completedText=text, completedPrompt=normalizedPrompt, completedUrl=location.href;
+      window.__gatewayCompletedTurn={id:runId,
+        snapshot:()=>({id:runId,prompt:completedPrompt,text:completedText}), matches() {
+        if(location.href !== completedUrl) return false;
+        const answers=[...document.querySelectorAll(assistant)]
+          .filter(el=>!el.parentElement?.closest(assistant) && visible(el));
+        const users=[...document.querySelectorAll(userSelector)].filter(el=>isUser(el) && visible(el));
+        const answer=answers.at(-1), user=users.at(-1);
+        if(!answer || !user || !(user.compareDocumentPosition(answer)&Node.DOCUMENT_POSITION_FOLLOWING)) return false;
+        const code=jsonEnvelope ? answer.querySelectorAll('pre code') : [];
+        const pre=jsonEnvelope && !code.length ? answer.querySelectorAll('pre') : [];
+        const raw=code.length===1 ? code[0].textContent : pre.length===1 ? pre[0].textContent : null;
+        const value=jsonEnvelope && raw !== null && /^\s*[{[]/.test(raw) ? raw : answer.innerText;
+        if(value !== completedText) return false;
+        const source=userText(user);
+        return source === completedPrompt || (source.length >= 128 && completedPrompt.length > source.length &&
+          source.slice(0,128) === completedPrompt.slice(0,128));
+      }};
+    }
     void flush();
   }
   function serviceError() {
@@ -184,24 +235,59 @@
     } else idleSince = null;
   }
   const discovery = new MutationObserver(scan);
-  discovery.observe(document.body, {childList: true, subtree: true, attributes: true,
+  discovery.observe(document.documentElement, {childList: true, subtree: true, characterData: true, attributes: true,
                                     attributeFilter: ['disabled', 'aria-label', 'class', 'style']});
-  window.__gatewayObserver = {status() {
+  function status() {
     return {active: !closed, assistant_baseline: baseline,
       assistant_candidates: document.querySelectorAll(assistant).length,
       reasoning_baseline: reasoningBaseline,
       reasoning_candidates: document.querySelectorAll(reasoningSelector).length,
       has_target: !!target, has_reasoning_target: !!reasoningTarget,
       has_user_anchor: !!userAnchor?.isConnected,
+      anchor_established: anchorEstablished,
+      has_valid_user_anchor: !!userAnchor?.isConnected && isUser(userAnchor) && userText(userAnchor) === normalizedPrompt,
+      current_assistant_candidates: currentCandidates(assistant, baseline).length,
       content_chars: previous.length, reasoning_chars: reasoning.length,
       saw_busy: sawBusy, busy: control(stopSelector,
         '^(Stop|Stop generating|Stop generation|停止|停止生成)$'),
       code_blocks: target ? target.querySelectorAll('pre').length : 0,
-      sequence};
+      sequence, delivery_failures: deliveryFailures, recovery_scrolls: recoveryScrolls,
+      last_change_age_ms: Math.round(performance.now()-lastChange)};
+  }
+  window.__gatewayObserver = {status, completedReceipt(prompt, receipt) {
+    // A local receipt is proof of THIS observed completed submission, not an
+    // instruction from the model or a fresh interpretation of a collapsed row.
+    return anchorEstablished && latestEvent?.type === 'done' &&
+      String(submittedPrompt).replace(/\r\n?/g,'\n') === prompt &&
+      latestEvent.text.trim() === receipt;
+  }, async recover(expectedRun) {
+    if (expectedRun !== runId || closed) return null;
+    scan();
+    // Bring the latest native rows into view only when response association was
+    // lost. This changes viewport position, never the conversation or submission.
+    if (!terminal && recoveryScrolls < 3 &&
+        (!userAnchor?.isConnected || !target?.isConnected)) {
+      const host=document.querySelector('.ds-virtual-list-visible-items');
+      for(let scroll=host?.parentElement;scroll;scroll=scroll.parentElement) {
+        if(/auto|scroll/.test(getComputedStyle(scroll).overflowY) &&
+            scroll.scrollHeight > scroll.clientHeight+4) {
+          if(scroll.scrollHeight-scroll.clientHeight-scroll.scrollTop > 4) {
+            recoveryScrolls++;
+            scroll.scrollTop=scroll.scrollHeight;
+            await new Promise(resolve=>setTimeout(resolve,60));
+            scan();
+          }
+          break;
+        }
+      }
+    }
+    return {event: latestEvent, status: status()};
   }, close() {
     closed = true; clearTimeout(timer); discovery.disconnect(); textObserver?.disconnect();
     reasoningObserver?.disconnect();
     pending = null;
+    oldWarnings.clear();
+    userAnchor = target = reasoningTarget = null;
   }};
   scan();
 }

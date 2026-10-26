@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {gatewayStream, sessionIdentity, sseData} from '../harness/project-memory/transport.mjs';
+import {deadlineOptions, gatewayStream, sessionIdentity, sseData} from '../harness/project-memory/transport.mjs';
 
 const options = {messages: [{role: 'user', content: [{type: 'text', text: 'Exact 🔍 evidence'}]}]};
 const route = {gateway: 'http://127.0.0.1:8002', session: sessionIdentity('project-a', 'agent-a'), epoch: 12};
@@ -113,4 +113,37 @@ test('many sequential tool turns preserve unique identities and terminal settlem
     assert.equal(chunks.at(-1).reason.kind, 'tool-calls');
     assert.equal(chunks.filter(c => c.type === 'block-end')[0].block.id, `call_${turn}`);
   }
+});
+
+test('managed transport covers the gateway recovery budget despite older shorter idle config', async () => {
+  const timers=deadlineOptions({requestTimeoutMs:200,idleTimeoutMs:60},
+    {transport_timeout_ms:250});
+  assert.deepEqual(timers,{requestTimeoutMs:250,idleTimeoutMs:250});
+  let heartbeat,answer,aborts=0;
+  const chunks=await Array.fromAsync(gatewayStream(options,{...route,...timers},async (_url,init)=>
+    new Response(new ReadableStream({start(c){
+      c.enqueue(new TextEncoder().encode(packet({reasoning_content:'Working.'})));
+      heartbeat=setInterval(()=>c.enqueue(new TextEncoder().encode(': recovery wait\n\n')),10);
+      answer=setTimeout(()=>{
+        clearInterval(heartbeat);
+        c.enqueue(new TextEncoder().encode(packet({content:'Recovered'})+packet({},'stop')+'data: [DONE]\n\n'));
+        c.close();
+      },110);
+      init.signal.addEventListener('abort',()=>{aborts++;clearInterval(heartbeat);clearTimeout(answer);});
+    }}),{headers:{'Content-Type':'text/event-stream'}})));
+  assert.equal(chunks.at(-1).reason.kind,'stop');
+  assert.equal(chunks.filter(c=>c.type==='text-delta').map(c=>c.text).join(''),'Recovered');
+  assert.equal(aborts,1); // Final cleanup only; the valid response completed.
+});
+
+test('managed transport still ends a permanent stall at its absolute deadline', async () => {
+  let ended=false;
+  const timers=deadlineOptions({requestTimeoutMs:60,idleTimeoutMs:20});
+  const chunks=await Array.fromAsync(gatewayStream(options,{...route,...timers},async (_url,init)=>
+    new Response(new ReadableStream({start(c){
+      c.enqueue(new TextEncoder().encode(packet({reasoning_content:'Working.'})));
+      init.signal.addEventListener('abort',()=>{ended=true;c.error(new Error('aborted'));});
+    }}),{headers:{'Content-Type':'text/event-stream'}})));
+  assert.equal(chunks.at(-1).reason.failure.code,'TIMEOUT');
+  assert.equal(ended,true);
 });

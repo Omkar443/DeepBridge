@@ -9,6 +9,17 @@ const pureReads = new Set(['list','status','evidence','search_evidence','result'
 export const operations = ['open','login','resume','result','list','status','page','get','compare',
   'propose','approval','request','recheck', ...auditOps];
 
+export const auditContracts = {
+  snapshot:{example:{files:[],checks:[{id:'account-access',files:[],routes:['/account'],
+    permissions:['anonymous','authenticated'],depends_on:[]}]},
+    note:'Declare real check IDs first; source hashes are computed locally. Web-only checks use files:[].'},
+  finding:{example:{status:'hypothesis',claim:'Concrete hypothesis',evidence_ids:[],counterevidence_ids:[]},
+    oracle:{status:200,contains:'exact expected text'},
+    note:'Reproduced/verified require complete evidence, poc, impact and oracle with ONLY status (100..599) and/or contains (nonempty text). Verified additionally requires original + service recheck, counterevidence and current snapshot_id. Never invent evidence or an oracle.'},
+  coverage:{example:{snapshot_id:'from plan',status:'blocked',reason:'Human login pending',evidence_ids:[]},
+    note:'Use id exactly declared in current plan; reviewed requires fresh complete evidence from that snapshot. Declare missing checks with snapshot before coverage. Do not label blocked checks reviewed.'},
+};
+
 class TargetFailure extends Error {
   constructor(code, status, message) { super(message || code); this.code=code; this.status=status; }
 }
@@ -96,18 +107,25 @@ export class TargetClient {
       // The dialog may already exist after lost delivery. Inspect, never open it twice.
       const status=await this.call('action',{session_id:sid,operation:'status'},exec.signal,{read:true});
       if (status.login_state !== 'pending' || !status.login_id) throw error;
-      state={state:status.login_state,login_id:status.login_id,session_id:sid,origin:status.origin};
+      state={state:status.login_state,login_id:status.login_id,session_id:sid,origin:status.origin,
+        account_label:status.account_label,role_label:status.role_label,
+        account_confirmation_required:status.account_confirmation_required};
     }
     const deadline=performance.now()+this.loginWaitMs;
-    const originalHumanTurn=latestHumanTurn(exec.agent);
+    let checkedHumanTurn=latestHumanTurn(exec.agent);
     while (state.state === 'pending' && performance.now()<deadline) {
-      if (latestHumanTurn(exec.agent)>originalHumanTurn && humanConfirmedLogin(exec.agent,state.origin)) {
-        state=await this.call('login/resume',{session_id:sid,login_id:state.login_id},exec.signal);
-        break;
+      const currentHumanTurn=latestHumanTurn(exec.agent);
+      if (currentHumanTurn>checkedHumanTurn) {
+        checkedHumanTurn=currentHumanTurn;
+        const current=await this.call('action',{session_id:sid,operation:'status'},exec.signal,{read:true});
+        if (humanConfirmedLogin(exec.agent,current.origin,current.account_label,current.account_confirmation_required)) {
+          state=await this.call('login/resume',{session_id:sid,login_id:current.login_id},exec.signal);
+          break;
+        }
       }
       const started=performance.now();
       state=await this.call('login/wait',{session_id:sid,login_id:state.login_id,wait_seconds:20},
-        exec.signal,{timeout:30000,read:true});
+        exec.signal,{timeout:60000,read:true});
       if (state.state === 'pending' && performance.now()-started<250)
         await delay(250,undefined,exec.signal?{signal:exec.signal}:{});
     }
@@ -122,13 +140,18 @@ export class TargetClient {
     let sid=args.session_id, actionId;
     try {
       if (op === 'open') {
-        const target=authorizedTarget(exec.agent,args.url || '');
+        let target;
+        try { target=authorizedTarget(exec.agent,args.url || ''); }
+        catch(error) {throw new TargetFailure('target_authorization_required',403,error.message);}
         try {
-          return await this.call('register',{url:target.href,require_resume:true},exec.signal);
+          return await this.call('register',{url:target.href,require_resume:true,
+            ...(args.account_label ? {account_label:args.account_label} : {}),
+            ...(args.role_label !== undefined ? {role_label:args.role_label} : {})},exec.signal);
         } catch(error) {
           if (error.status && error.status<500) throw error;
           const sessions=await this.call('sessions',undefined,exec.signal,{read:true});
-          const existing=sessions.sessions?.find(item=>item.origin === target.origin && item.opened);
+          const existing=sessions.sessions?.find(item=>item.origin === target.origin && item.opened &&
+            (item.account_label || 'default') === (args.account_label || 'default').toLowerCase());
           if (existing) return {...existing,recovered_existing_profile:true};
           throw error;
         }
@@ -138,7 +161,7 @@ export class TargetClient {
       if (op === 'login') return await this.login(sid,args,exec);
       if (op === 'resume') {
         const status=await this.call('action',{session_id:sid,operation:'status'},exec.signal,{read:true});
-        if (!humanConfirmedLogin(exec.agent,status.origin)) return {state:'awaiting_login',
+        if (!humanConfirmedLogin(exec.agent,status.origin,status.account_label,status.account_confirmation_required)) return {state:'awaiting_login',
           message:'Only the human can confirm login. Wait for Resume testing or an explicit human "Login complete" message.'};
         return await this.call('login/resume',{session_id:sid,login_id:status.login_id},exec.signal);
       }
@@ -155,6 +178,21 @@ export class TargetClient {
           view:args.view || (op === 'search_evidence'?'body':'record'),query:args.query || ''},
           exec.signal,{read:pureReads.has(op)});
       }
+      // Read operations that need the account cannot silently stop at a login
+      // prerequisite. Open the human-owned login flow before any target dispatch.
+      const needsLogin=op === 'compare' || op === 'page' ||
+        (op === 'get' && args.identity !== 'anonymous') ||
+        (op === 'propose' && args.identity !== 'anonymous');
+      if (needsLogin) {
+        const status=await this.call('action',{session_id:sid,operation:'status'},
+          exec.signal,{read:true});
+        if (status.resume_required || (status.manual_login && status.login_state !== 'ready')) {
+          const login=await this.login(sid,{...args,path:'/'},exec);
+          if (login.state !== 'ready') return {...login,pending_operation:op,
+            target_request_dispatched:false,
+            message:login.message || 'Authenticated testing is waiting for human login. Finish in Chromium and use Resume testing or say "Login complete".'};
+        }
+      }
       if (networkOps.has(op)) actionId=randomBytes(16).toString('hex');
       return await this.call('action',{session_id:sid,operation:op,path:args.path || '/',
         method:args.method || 'GET',body:args.body ?? null,approval_id:args.approval_id ?? null,
@@ -164,6 +202,13 @@ export class TargetClient {
     } catch(error) {
       const code=typeof error.code === 'string' ? error.code :
         (error instanceof SyntaxError?'invalid_record':error.name === 'TimeoutError'?'target_timeout':'target_transport_unavailable');
+      const status=error.status || (error instanceof SyntaxError?400:503);
+      if (auditContracts[op] && (status === 400 || status === 409)) return {
+        state:'blocked',error:{code,status},message:error instanceof TargetFailure?error.message:'record must be valid JSON.',
+        record_contract:auditContracts[op],
+        recovery:{state:'repair_record',next_operation:status===409?'records':op==='snapshot'?'snapshot':'plan',
+          message:'Inspect current plan/records and correct the record using the contract. No audit evidence was fabricated or bypassed.'},
+      };
       if (actionId && !exec.signal?.aborted) {
         try {
           const receipt=await this.call('result',{session_id:sid,action_id:actionId},exec.signal,{read:true});

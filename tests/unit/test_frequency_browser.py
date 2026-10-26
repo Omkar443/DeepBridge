@@ -38,6 +38,10 @@ function start() {
 }
 function accept() {
   document.querySelector('#rejection').remove();
+  // Native Edit -> Send replaces the editing textarea with the submitted user
+  // message. Keep the fixture faithful so exact response association is tested.
+  const user=document.querySelector('[data-role="user"]');
+  if(user.querySelector('textarea'))user.textContent=original;
   document.querySelector('#send').disabled = true;
   document.querySelector('#stop').style.display='block';
   document.querySelector('#messages').insertAdjacentHTML('beforeend',

@@ -110,7 +110,8 @@ with ControlServer(Path(sys.argv[1]), stopped.set, 'http://127.0.0.1:8001'):
         process.stderr.close()
 
 
-def test_combined_login_start_drains_before_login_and_preserves_flags(tmp_path, monkeypatch):
+@pytest.mark.parametrize("flow", ["login", "import", "auto_import"])
+def test_combined_login_start_drains_before_login_and_preserves_flags(tmp_path, monkeypatch, flow):
     import sys
 
     from app.cli import __main__ as browser_cli
@@ -144,8 +145,44 @@ def test_combined_login_start_drains_before_login_and_preserves_flags(tmp_path, 
 
     monkeypatch.setattr(browser_cli, "browser_command", login)
     monkeypatch.setattr(launcher, "start", start)
-    assert launcher.main(["--login", "--start", "--wsl", "--wsl-port", "9002"]) == 0
-    assert events == ["drain", "login", "start"]
+    arguments = ["--login"]
+    if flow in {"import", "auto_import"}:
+        from app.cli import firefox_session
+
+        async def importing(profile, settings):
+            assert profile == tmp_path / "firefox-source"
+            assert settings.browser_channel == "chromium"
+            events.append("import")
+            return {"imported": True, "login_verified": False}
+
+        monkeypatch.setattr(firefox_session, "import_firefox_session", importing)
+        arguments = ["--import-firefox", str(tmp_path / "firefox-source")]
+        if flow == "auto_import":
+            from app.cli import firefox_profiles
+
+            def discover():
+                events.append("discover")
+                return tmp_path / "firefox-source"
+
+            monkeypatch.setattr(firefox_profiles, "discover_firefox_profile", discover)
+            arguments = ["--import-firefox"]
+    assert launcher.main([*arguments, "--start", "--wsl", "--wsl-port", "9002"]) == 0
+    assert events == (
+        ["discover", "drain", "import", "start"]
+        if flow == "auto_import"
+        else ["drain", flow, "start"]
+    )
+
+
+def test_auto_import_discovery_failure_preserves_running_gateway(monkeypatch):
+    from app.cli import firefox_profiles
+
+    def discover():
+        raise RuntimeError("Several Firefox profiles have DeepSeek logins")
+
+    monkeypatch.setattr(firefox_profiles, "discover_firefox_profile", discover)
+    monkeypatch.setattr(launcher, "stop_owned", lambda: pytest.fail("Must not drain"))
+    assert launcher.main(["--import-firefox", "--start"]) == 1
 
 
 def test_combined_login_aborts_before_profile_use_if_drain_fails(monkeypatch):

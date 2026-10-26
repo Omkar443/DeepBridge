@@ -257,6 +257,8 @@ async def test_scoped_browser_blocks_hostile_egress_and_approval_replay(tmp_path
         assert compared["different"]
         ScopeHandler.hits.clear()
         await manager.action(sid, "page", "/allowed/evil")
+        assert page is manager.sessions[sid].page and page.url == origin + "/private"
+        page = manager.sessions[sid].research_page
         await page.wait_for_function('document.body.dataset.done === "yes"')
         assert ("GET", "/outside") not in ScopeHandler.hits
         assert ("GET", "/stolen") not in ScopeHandler.hits
@@ -317,8 +319,10 @@ async def test_scoped_browser_blocks_hostile_egress_and_approval_replay(tmp_path
         )
         rotated = await manager.action(sid, "get", "/allowed/rotate-cookie")
         assert "SECRET_COOKIE" not in str(rotated) and "ROTATED_SECRET" not in str(rotated)
-        cookies = await manager.sessions[sid].context.cookies()
+        cookies = await manager.sessions[sid].research_context.cookies()
         assert any(c["name"] == "session" and c["value"] == "ROTATED_SECRET" for c in cookies)
+        human_cookies = await manager.sessions[sid].context.cookies()
+        assert not any(c["value"] == "ROTATED_SECRET" for c in human_cookies)
         assert not rotated["cookie_sync_failed"]
         await manager.close_target(other["session_id"])
         assert other["session_id"] not in manager.sessions

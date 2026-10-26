@@ -4,6 +4,7 @@ import asyncio
 from contextlib import aclosing
 from time import perf_counter
 
+from app.browser.states import SubmissionState
 from app.conversations.hybrid import owned_chat_url
 from app.conversations.transfer import TransferStore
 from app.errors import GatewayError
@@ -152,11 +153,15 @@ async def deliver(
             # Native receipt verification before the next send is mandatory even
             # if a full virtual-list signature is unavailable.
             data["signature"] = None
-            try:
-                async with asyncio.timeout(min(3, max(0, deadline - perf_counter()))):
-                    data["signature"] = await worker.adapter.conversation_signature()
-            except Exception:
-                pass
+            # Scanning the entire virtual transcript after EVERY part can itself
+            # unmount/collapse the receipt. The immutable source and exact native
+            # ACK chain bind intermediate parts; take one optional final signature.
+            if number == data["total"]:
+                try:
+                    async with asyncio.timeout(min(3, max(0, deadline - perf_counter()))):
+                        data["signature"] = await worker.adapter.conversation_signature()
+                except Exception:
+                    pass
             transfer.save()
             timings["context_transfer_acknowledged"] = number
     finally:
@@ -171,8 +176,12 @@ async def deliver(
 
     await guarded()
     worker._transfer_signature = data["signature"]
-    data["state"] = "activation_pending"
-    transfer.save()
+
+    async def activating():
+        await guarded()
+        data["state"] = "activation_pending"
+        transfer.save()
+
     yield RetryNotice(data["total"] + 1, "context_transfer_activate")
     try:
         async with aclosing(
@@ -183,13 +192,21 @@ async def deliver(
                 request_id,
                 timings,
                 deadline,
-                verify_reuse=guarded,
+                verify_reuse=activating,
             )
         ) as stream:
             async for item in stream:
                 yield item
     except GatewayError as error:
-        error.activation_uncertain = True
+        # A guard failure before Send is proven unsent and can reconstruct.
+        # Once Send starts, retain the conservative no-replay activation receipt.
+        error.activation_uncertain = (
+            data["state"] == "activation_pending"
+            and worker.submission != SubmissionState.PRE_SUBMIT
+        )
+        if not error.activation_uncertain:
+            data["state"] = "staging"
+            transfer.save()
         raise
     data["state"] = "completed"
     transfer.save()

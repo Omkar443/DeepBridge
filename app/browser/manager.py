@@ -28,15 +28,15 @@ class BrowserManager:
 
     async def start_context(self) -> None:
         s = self.settings
-        s.browser_profile_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+        s.browser_profile_path.mkdir(mode=0o700, parents=True, exist_ok=True)
         if self.pw is None:
             self.pw = await async_playwright().start()
         self.context = await self.pw.chromium.launch_persistent_context(
-            str(s.browser_profile_dir.resolve()),
+            str(s.browser_profile_path.resolve()),
             headless=s.browser_headless and not s.debug_browser,
             chromium_sandbox=True,
             timeout=s.page_ready_timeout_seconds * 1000,
-            **launch_options(self.pw),
+            **launch_options(self.pw, s.browser_channel),
         )
 
         def context_closed():
@@ -131,7 +131,10 @@ class BrowserManager:
                     ):
                         # Closing a blocked browser is not permission to retry its site.
                         continue
-                    if any(w.state == WorkerState.BUSY for w in self.pool.workers):
+                    if any(
+                        w.state == WorkerState.BUSY or getattr(w, "lease_active", False)
+                        for w in self.pool.workers
+                    ):
                         continue
                     if self.context:
                         with suppress(Exception):
@@ -169,6 +172,8 @@ class BrowserManager:
                         if worker.state == WorkerState.READY:
                             self.pool.available.put_nowait(worker)
                 for worker in list(self.pool.workers):
+                    if getattr(worker, "lease_active", False):
+                        continue  # Request cleanup still owns this page, even in recovery state.
                     if worker.state in {WorkerState.FAILED, WorkerState.RECOVERING}:
                         if getattr(worker, "block_reason", None) in PAGE_BLOCKS:
                             self.error = worker.block_reason

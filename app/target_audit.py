@@ -10,6 +10,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from app.errors import GatewayError
+from app.storage_budget import require_budget
 
 
 def digest(value) -> str:
@@ -83,6 +84,7 @@ class AuditStore:
     def __init__(self, root: Path):
         root.mkdir(parents=True, exist_ok=True, mode=0o700)
         self.root = root
+        self.max_bytes = 1024 * 1024 * 1024
         self.db = sqlite3.connect(root / "audit.sqlite")
         self.db.row_factory = sqlite3.Row
         self.db.executescript("""
@@ -129,6 +131,12 @@ class AuditStore:
         evidence_id = uuid4().hex
         value = {**payload, "captured_at": datetime.now(UTC).isoformat()}
         encoded = json.dumps(value, ensure_ascii=False, sort_keys=True)
+        require_budget(
+            self.root,
+            self.max_bytes,
+            additional=len(encoded.encode()) * 3 + 65536,
+            label="Target evidence",
+        )
         with self.db:
             self.db.execute(
                 "INSERT INTO evidence VALUES(?,?,?,?)",
@@ -143,6 +151,9 @@ class AuditStore:
         return evidence_id
 
     def capacity(self):
+        require_budget(
+            self.root, self.max_bytes * 9 // 10, additional=65536, label="Target evidence admission"
+        )
         if shutil.disk_usage(self.root).free < 64 * 1024 * 1024:
             raise GatewayError("insufficient_storage", "Free audit storage before testing.", 503)
 

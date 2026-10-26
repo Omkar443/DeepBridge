@@ -41,6 +41,22 @@ class ResearchTarget(BaseHTTPRequestHandler):
                     "message": "Account evidence" if authenticated else "Login required",
                 }
             ).encode()
+        elif self.path == "/native":
+            native = self.headers.get("Sec-Fetch-Site") == "same-origin"
+            logged_in = "sid=RESEARCH_SESSION_SECRET" in self.headers.get("Cookie", "")
+            status, body = (200 if native and logged_in else 401), b"Native account 42"
+        elif self.path == "/rotate":
+            headers = [("Set-Cookie", "sid=TEST_CONTEXT_ROTATION; HttpOnly; Path=/")]
+            body = self.headers.get("Cookie", "").encode()
+        elif self.path == "/storage":
+            body = b"""<body><script>
+            document.body.textContent=localStorage.getItem('access_token')+'|'+
+              sessionStorage.getItem('session_token')+'|'+localStorage.getItem('owner_id');
+            </script></body>"""
+        elif self.path == "/exact":
+            body = b"x" * 65536
+        elif self.path == "/background":
+            body = b"<body>Done<script>setTimeout(()=>fetch('/timer'),2000)</script></body>"
         elif self.path == "/large":
             body = b"Original evidence\n" * 80000 + b"DECISIVE_TAIL_42"
         elif self.path == "/latin":
@@ -288,7 +304,8 @@ async def test_render_failure_uses_already_captured_http_without_replaying_navig
     manager = TargetBrowserManager(tmp_path / "profiles", headless=True)
     try:
         sid = (await manager.register(target_server))["session_id"]
-        page = manager.session(sid).page
+        await manager._prepare_target_browser(sid, manager.session(sid))
+        page = manager.session(sid).research_page
         original = page.evaluate
 
         async def failed_render(expression, *args, **kwargs):

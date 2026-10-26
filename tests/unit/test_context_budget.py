@@ -34,6 +34,7 @@ async def test_context_budget_matches_submission_and_never_calls_browser():
             response = await client.post("/internal/context-budget", json=body)
             assert response.status_code == 200
             measured = response.json()
+            assert measured["transport_timeout_ms"] == 930000
             assert measured["serialized_chars"] == len(serialized_prompt(ChatRequest(**body)))
             assert not measured["fits"]
             assert measured["handoff_chars"] == 100000

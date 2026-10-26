@@ -5,14 +5,18 @@ from app.api.errors import install_errors
 from app.api.middleware import GatewayMiddleware
 from app.config import Settings
 from app.lifespan import make_lifespan
+from app.requests import RequestLifecycle
 
 
 def create_app(settings: Settings | None = None, lifespan=None) -> FastAPI:
     settings = settings or Settings()
     application = FastAPI(title="DeepSeek UI Gateway", lifespan=lifespan or make_lifespan(settings))
     application.state.settings = settings
+    application.state.requests = RequestLifecycle()
 
-    application.add_middleware(GatewayMiddleware, settings=settings)
+    application.add_middleware(
+        GatewayMiddleware, settings=settings, lifecycle=application.state.requests
+    )
     install_errors(application)
     application.include_router(chat.router)
     application.include_router(models.router)

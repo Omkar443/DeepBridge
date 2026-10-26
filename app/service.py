@@ -3,6 +3,7 @@ import logging
 import math
 from collections.abc import AsyncIterator
 from contextlib import aclosing
+from pathlib import Path
 from time import perf_counter
 
 import anyio
@@ -10,7 +11,13 @@ import anyio
 from app.browser.states import SubmissionState, WorkerState
 from app.config import Settings
 from app.conversations.delivery import deliver
-from app.conversations.hybrid import HybridConversations, continuation_prompt, owned_chat_url
+from app.conversations.hybrid import (
+    HybridConversations,
+    continuation_prompt,
+    contract_hash,
+    new_messages,
+    owned_chat_url,
+)
 from app.conversations.store import Conversation, ConversationStore
 from app.errors import CONTROL_BLOCKS, GatewayError, context_bytes_exceeded, prompt_too_long
 from app.observability.metrics import Metrics
@@ -18,6 +25,7 @@ from app.protocol.events import ReasoningDelta, RetryNotice
 from app.protocol.harness import instructions, parse_response
 from app.protocol.message_adapter import serialize_messages
 from app.protocol.schemas import ChatRequest, Message
+from app.requests import drain_tasks
 from app.scheduler.scheduler import EmbeddedScheduler
 from app.scheduler.throttle import SubmissionThrottle
 
@@ -29,6 +37,8 @@ class ChatService:
         scheduler: EmbeddedScheduler,
         store: ConversationStore,
         metrics: Metrics,
+        *,
+        hybrid_checkpoint_path: Path | None = None,
     ) -> None:
         self.settings, self.scheduler, self.store, self.metrics = (
             settings,
@@ -39,8 +49,11 @@ class ChatService:
         self.tasks: set[asyncio.Task] = set()
         self.drained = asyncio.Event()
         self.drained.set()
-        self.throttle = SubmissionThrottle(settings)
-        self.hybrid = HybridConversations(settings)
+        self.throttle = SubmissionThrottle(
+            settings,
+            hybrid_checkpoint_path.with_suffix(".pacing.json") if hybrid_checkpoint_path else None,
+        )
+        self.hybrid = HybridConversations(settings, hybrid_checkpoint_path)
 
     async def generate(
         self,
@@ -55,17 +68,29 @@ class ChatService:
     ):
         """Per-message delivery is independent from the full working-context budget."""
         worker._transfer_signature = None
+        worker._transfer_used = False
         chars, byte_limit = self.settings.ui_message_max_chars, self.settings.ui_message_max_bytes
         eligible = request.model == "deepseek-ui-harness" and not request._website_search
         if eligible and hasattr(getattr(worker, "adapter", None), "message_input_limits"):
-            chars, byte_limit = await worker.adapter.message_input_limits()
+            if timings.get("hybrid_mode") == "reuse" and hasattr(
+                worker.adapter, "incremental_input_limits"
+            ):
+                chars, byte_limit = await worker.adapter.incremental_input_limits()
+            else:
+                chars, byte_limit = await worker.adapter.message_input_limits()
         adaptations, exposed = 0, False
 
         async def verify():
-            nonlocal prompt
+            nonlocal prompt, chars, byte_limit
             replacement = await verify_reuse() if verify_reuse is not None else None
             if replacement is not None:
                 prompt = replacement
+                if (
+                    eligible
+                    and timings.get("hybrid_mode") == "fresh"
+                    and hasattr(worker.adapter, "message_input_limits")
+                ):
+                    chars, byte_limit = await worker.adapter.message_input_limits()
                 if (
                     eligible
                     and not multipart
@@ -84,6 +109,7 @@ class ChatService:
             multipart = eligible and (
                 len(prompt) > chars or len(prompt.encode("utf-8")) > byte_limit
             )
+            worker._transfer_used = multipart
             stream = (
                 deliver(
                     self,
@@ -134,6 +160,8 @@ class ChatService:
                     # activation has not started. A damaged transfer can safely
                     # reconstruct its complete source once in a replacement chat.
                     prompt = await recover_chat()
+                    if hasattr(worker.adapter, "message_input_limits"):
+                        chars, byte_limit = await worker.adapter.message_input_limits()
                     timings["context_transfer_recovery_count"] = 1
                     timings["hybrid_reason"] = "context_transfer_unusable"
                     verify_reuse = None
@@ -163,6 +191,8 @@ class ChatService:
                     and deadline - perf_counter() > self.settings.page_ready_timeout_seconds * 2
                 ):
                     prompt = await recover_chat()
+                    if hasattr(worker.adapter, "message_input_limits"):
+                        chars, byte_limit = await worker.adapter.message_input_limits()
                     timings["chat_recovery_count"] = 1
                     verify_reuse = None
                     yield RetryNotice(2, "chat_exhausted")
@@ -186,11 +216,24 @@ class ChatService:
         while True:
             await self.throttle.wait(deadline)
 
-            async def before_submit(resending=resend, verify=verify_reuse):
+            async def before_submit(resending=resend, verify=verify_reuse, sending=prompt):
                 await self.throttle.wait(deadline, reserve=True)
-                if verify is not None and not resending:
-                    return await verify()
-                return None
+                # Give the single connection watcher a dispatch checkpoint.
+                await asyncio.sleep(0)
+                if request._cancel_event is not None and request._cancel_event.is_set():
+                    raise GatewayError(
+                        "client_disconnected", "Client disconnected before Send.", 499
+                    )
+                replacement = await verify() if verify is not None and not resending else None
+                if request._hybrid_session and self.settings.hybrid_chat_enabled:
+                    self.hybrid.mark_pending(
+                        request._hybrid_session,
+                        request,
+                        replacement or sending,
+                        worker.page.url,
+                        transport_part=transfer_receipt,
+                    )
+                return replacement
 
             output_seen = False
             try:
@@ -210,7 +253,8 @@ class ChatService:
                     )
                 ) as source:
                     async for delta in source:
-                        output_seen = True
+                        if not isinstance(delta, RetryNotice):
+                            output_seen = True
                         yield delta
                 self.throttle.successful()
                 return
@@ -284,6 +328,80 @@ class ChatService:
         signature = None
         browser_chars = 0
         prepared_chat = False
+
+        async def cleanup_worker(releasing, error):
+            # This runs INSIDE the scheduler lease, before watchdog repair or
+            # another request can take ownership of the page/conversation.
+            nonlocal worker
+            worker = releasing
+            if isinstance(error, GatewayError):
+                timings["error_kind"] = error.kind
+                if error.kind in CONTROL_BLOCKS and worker.submission != SubmissionState.REJECTED:
+                    worker.block_reason = error.kind
+            with anyio.CancelScope(shield=True):
+                try:
+                    if hybrid_key and not successful:
+                        if not sticky:
+                            self.hybrid.forget(hybrid_key)
+                        if sticky:
+                            retained_url = (
+                                (
+                                    native_url
+                                    if owned_chat_url(native_url or "")
+                                    else worker.page.url
+                                )
+                                if prepared_chat
+                                else record.url
+                                if record
+                                else ""
+                            )
+                            if owned_chat_url(retained_url):
+                                self.hybrid.retain_locator(
+                                    hybrid_key,
+                                    request._hybrid_epoch,
+                                    request,
+                                    retained_url,
+                                    previous=record,
+                                    delivered=prepared_chat
+                                    and (
+                                        worker.submission == SubmissionState.COMPLETED
+                                        or (
+                                            bool(timings.get("context_transfer_parts"))
+                                            and timings.get("context_transfer_acknowledged")
+                                            == timings["context_transfer_parts"]
+                                        )
+                                        or (
+                                            not getattr(worker, "_transfer_used", False)
+                                            and worker.submission
+                                            in {
+                                                SubmissionState.SUBMITTED,
+                                                SubmissionState.STREAMING,
+                                            }
+                                            and worker.timings.get("observer_at_failure", {}).get(
+                                                "anchor_established"
+                                            )
+                                            is True
+                                        )
+                                    ),
+                                )
+                finally:
+                    if (
+                        not successful
+                        and timings.get("error_kind") != "browser_busy"
+                        and worker.submission
+                        not in {
+                            SubmissionState.COMPLETED,
+                            SubmissionState.REJECTED,
+                        }
+                    ):
+                        worker.state = WorkerState.RECOVERING
+                        try:
+                            async with asyncio.timeout(self.settings.shutdown_timeout_seconds):
+                                await worker.abort()
+                        except Exception:
+                            worker.state = WorkerState.FAILED
+                    timings.update(worker.timings)
+
         try:
             deadline = request_deadline or started + self.settings.request_timeout_seconds
             await self.throttle.wait(deadline)
@@ -291,6 +409,7 @@ class ChatService:
                 ("hybrid:" + hybrid_key) if hybrid_key else request.conversation_id,
                 timings,
                 deadline=deadline,
+                before_release=cleanup_worker,
             ) as worker:
                 old = self.store.get(request.conversation_id)
                 messages = request.messages
@@ -322,18 +441,48 @@ class ChatService:
                         hybrid_key, request._hybrid_epoch, request
                     )
                     if record:
+                        tail_sync = sticky
+                        delta = (
+                            (
+                                messages
+                                if request._website_search
+                                else new_messages(messages, record, ledger=True)
+                            )
+                            if tail_sync
+                            else None
+                        )
                         incremental = (
                             full_prompt
-                            if sticky and (reason != "matched" or not record.signature)
-                            else continuation_prompt(messages, record)
+                            if request._website_search
+                            else (
+                                continuation_prompt(messages, record, updates=reason != "matched")
+                                if tail_sync and delta is not None
+                                else full_prompt
+                                if sticky and delta is None
+                                else continuation_prompt(messages, record)
+                            )
                         )
+                        if (
+                            tail_sync
+                            and not request._website_search
+                            and delta is not None
+                            and record.contract != contract_hash(request, self.settings)
+                        ):
+                            incremental += instructions(request)
                         if len(incremental) > self.settings.max_prompt_chars or (
                             sticky
                             and len(incremental.encode("utf-8"))
                             > self.settings.context_budget_bytes
                         ):
                             if sticky:
-                                incremental, reason = full_prompt, "rebase_incremental_budget"
+                                if len(incremental) > self.settings.max_prompt_chars:
+                                    raise prompt_too_long(
+                                        len(incremental), self.settings.max_prompt_chars
+                                    )
+                                raise context_bytes_exceeded(
+                                    len(incremental.encode("utf-8")),
+                                    self.settings.context_budget_bytes,
+                                )
                             else:
                                 record, reason = None, "incremental_budget"
                         elif (
@@ -357,6 +506,7 @@ class ChatService:
                 answer = None
                 repair_signature = None
                 repair_same_chat = False
+                repair_url = None
                 repair_chars = 0
                 repair_bytes = 0
                 repair_turns = 0
@@ -380,12 +530,21 @@ class ChatService:
                     timings["attempts"] = attempt + 1
                     prompt = full_prompt
                     signature = None
+                    expected_tail = None
+                    verified_checkpoint = None
                     reuse_existing = False
                     thinking_at_prepare = self.settings.deepthink_enabled
                     preparing = perf_counter()
                     try:
                         async with asyncio.timeout(max(0, deadline - perf_counter())):
                             if repair_signature or repair_same_chat:
+                                if repair_same_chat and worker.page.url != repair_url:
+                                    raise GatewayError(
+                                        "browser_context_changed",
+                                        "The response's chat changed before format correction; "
+                                        "no correction was submitted and no new chat was created.",
+                                        409,
+                                    )
                                 prompt, signature = repair_prompt, repair_signature
                                 reuse_existing = repair_same_chat
                             if hybrid_key:
@@ -393,24 +552,133 @@ class ChatService:
                                     if sticky and hasattr(worker.adapter, "restore_chat"):
                                         restored = await worker.adapter.restore_chat(record.url)
                                         if restored:
+                                            if record.restore_required:
+                                                verifier = getattr(
+                                                    worker.adapter, "verify_checkpoint", None
+                                                )
+                                                verification = (
+                                                    await verifier(
+                                                        record.native_tail, record.pending
+                                                    )
+                                                    if record.pending
+                                                    else await verifier(record.native_tail)
+                                                    if verifier is not None
+                                                    else None
+                                                )
+                                                if (
+                                                    not verification
+                                                    or worker.page.url != record.url
+                                                ):
+                                                    raise GatewayError(
+                                                        "continuity_verification_pending",
+                                                        "The saved chat opened, but its expected "
+                                                        "conversation could not be verified. "
+                                                        "No new prompt or full-history replay "
+                                                        "was sent; the checkpoint is preserved.",
+                                                        409,
+                                                    )
+                                                timings["restart_chat_verification"] = verification
+                                                if hasattr(worker.adapter, "restored_checkpoint"):
+                                                    verified_checkpoint = (
+                                                        worker.adapter.restored_checkpoint()
+                                                    )
+                                                if verification in {
+                                                    "pending_completed",
+                                                    "pending_observed",
+                                                }:
+                                                    observed_pending = record.pending
+                                                    self.hybrid.resolve_pending(
+                                                        hybrid_key,
+                                                        verified_checkpoint,
+                                                        completed=verification
+                                                        == "pending_completed",
+                                                    )
+                                                    if verification == "pending_observed":
+                                                        verified_checkpoint = {
+                                                            "pending": observed_pending
+                                                        }
+                                                    record = self.hybrid.data[hybrid_key]
+                                                    delta = (
+                                                        messages
+                                                        if request._website_search
+                                                        else new_messages(
+                                                            messages, record, ledger=True
+                                                        )
+                                                    )
+                                                    incremental = (
+                                                        full_prompt
+                                                        if request._website_search
+                                                        else continuation_prompt(
+                                                            messages,
+                                                            record,
+                                                            updates=reason != "matched",
+                                                        )
+                                                    )
+                                                record.restore_required = False
                                             native_url = record.url
                                             current = None
                                             probe = worker.adapter.conversation_signature
+                                            modern = hasattr(worker.adapter, "conversation_receipt")
+                                            if (
+                                                modern
+                                                and record.receipt
+                                                and delta is not None
+                                                and not record.interrupted
+                                            ):
+                                                if await worker.adapter.conversation_receipt(
+                                                    record.receipt
+                                                ):
+                                                    expected_tail = record.receipt
+                                                    timings["hybrid_sync"] = "native_tail_receipt"
                                             try:
                                                 async with asyncio.timeout(
                                                     min(10, max(0, deadline - perf_counter()))
                                                 ):
-                                                    current = await probe()
+                                                    if expected_tail is None and record.signature:
+                                                        current = await probe()
                                             except Exception:
                                                 pass
                                             exact = bool(
-                                                record.signature and current == record.signature
+                                                expected_tail
+                                                or (
+                                                    record.signature and current == record.signature
+                                                )
                                             )
-                                            if not exact:
-                                                incremental = full_prompt
-                                                timings["hybrid_reason"] = "rebase_browser_changed"
-                                            signature = current
-                                            reuse_existing = True
+                                            if (
+                                                not exact
+                                                and not record.interrupted
+                                                and record.native_tail
+                                                and hasattr(worker.adapter, "verify_checkpoint")
+                                            ):
+                                                verified = await worker.adapter.verify_checkpoint(
+                                                    record.native_tail
+                                                )
+                                                if not verified or worker.page.url != record.url:
+                                                    raise GatewayError(
+                                                        "browser_context_changed",
+                                                        "The saved conversation content changed; "
+                                                        "no prompt or history replay was sent.",
+                                                        409,
+                                                    )
+                                                verified_checkpoint = record.native_tail
+                                            if delta is None:
+                                                raise GatewayError(
+                                                    "continuity_unavailable",
+                                                    "No confirmed delivery checkpoint exists. "
+                                                    "Full history was not replayed. Preserve "
+                                                    "the chat and saved transfer receipts.",
+                                                    409,
+                                                )
+                                            if not exact or record.interrupted:
+                                                signature = None
+                                                timings["hybrid_reason"] = (
+                                                    "resume_delivered_delta"
+                                                    if record.interrupted
+                                                    else "native_receipt_unavailable_delta"
+                                                )
+                                            else:
+                                                signature = current
+                                            reuse_existing = restored
                                     else:
                                         restored = await worker.adapter.restore_conversation(
                                             record.url, record.signature
@@ -437,7 +705,10 @@ class ChatService:
                                 # Invalidate BEFORE any generation: cancellation,
                                 # rejection, parsing failure or disconnect cannot
                                 # leave a stale reusable record behind.
-                                self.hybrid.forget(hybrid_key)
+                                if sticky:
+                                    self.hybrid.begin(hybrid_key)
+                                else:
+                                    self.hybrid.forget(hybrid_key)
                             await worker.prepare(
                                 request.conversation_id,
                                 signature is not None
@@ -445,6 +716,13 @@ class ChatService:
                                 or (reuse if attempt == 0 and not hybrid_key else False),
                             )
                             if sticky:
+                                if reuse_existing and native_url and worker.page.url != native_url:
+                                    raise GatewayError(
+                                        "browser_context_changed",
+                                        "The restored chat changed during preparation; "
+                                        "no prompt was submitted.",
+                                        409,
+                                    )
                                 native_url = worker.page.url
                                 prepared_chat = True
                             if request._website_search:
@@ -462,8 +740,52 @@ class ChatService:
                     attempt_reasoning_chars = 0
                     attempt_reasoning_bytes = 0
 
-                    async def verify_reuse(expected_url=native_url):
+                    async def verify_reuse(
+                        repairing=repair_same_chat,
+                        expected_url=native_url,
+                        expected_receipt=expected_tail,
+                        native_proof=verified_checkpoint,
+                    ):
                         nonlocal prompt, signature, record, repair_chars, repair_bytes, repair_turns
+                        if expected_receipt:
+                            if (
+                                worker.page.url == expected_url
+                                and await worker.adapter.conversation_receipt(expected_receipt)
+                            ):
+                                return None
+                            raise GatewayError(
+                                "browser_context_changed",
+                                "The selected chat changed before Send; nothing was submitted "
+                                "and full history was not replayed.",
+                                409,
+                            )
+                        if native_proof is not None:
+                            if "pending" in native_proof:
+                                verified = await worker.adapter.verify_checkpoint(
+                                    None, native_proof["pending"]
+                                )
+                                if worker.page.url == expected_url and verified in {
+                                    "pending_observed",
+                                    "pending_completed",
+                                }:
+                                    return None
+                                raise GatewayError(
+                                    "browser_context_changed",
+                                    "The owned interrupted input changed before Send.",
+                                    409,
+                                )
+                            if (
+                                worker.page.url == expected_url
+                                and await worker.adapter.verify_checkpoint(native_proof)
+                                == "matched"
+                            ):
+                                return None
+                            raise GatewayError(
+                                "browser_context_changed",
+                                "The verified conversation changed before Send; "
+                                "no prompt or history replay was sent.",
+                                409,
+                            )
                         expected = signature
                         if sticky and expected_url:
                             if worker.page.url != expected_url:
@@ -483,12 +805,21 @@ class ChatService:
                             await worker.adapter.conversation_signature() != expected
                             and await worker.adapter.conversation_signature() != expected
                         ):
+                            if repairing:
+                                raise GatewayError(
+                                    "browser_context_changed",
+                                    "The response changed before format correction; "
+                                    "no correction was submitted and no new chat was created.",
+                                    409,
+                                )
                             await worker.adapter.observer.close()
                             if sticky and expected_url:
-                                prompt, signature = full_prompt, None
-                                timings["hybrid_mode"] = "rebase"
-                                timings["hybrid_reason"] = "rebase_browser_changed_before_send"
-                                return full_prompt
+                                raise GatewayError(
+                                    "browser_context_changed",
+                                    "The native transcript changed before Send; nothing was "
+                                    "submitted and full history was not replayed.",
+                                    409,
+                                )
                             await worker.prepare(None, False)
                             prompt, signature, record = full_prompt, None, None
                             repair_chars, repair_turns = 0, 0
@@ -565,7 +896,7 @@ class ChatService:
                             if hasattr(worker.adapter, "search_ui"):
                                 request._website_ui = await worker.adapter.search_ui()
                             request._website_sources = await worker.adapter.search_sources()
-                    if getattr(worker, "_transfer_signature", None):
+                    if getattr(worker, "_transfer_used", False):
                         signature = worker._transfer_signature
                     if request.tools:
                         validating = perf_counter()
@@ -573,6 +904,16 @@ class ChatService:
                             request._harness_response = parse_response("".join(content), request)
                             answer = Message.model_validate(request._harness_response)
                         except GatewayError as exc:
+                            completed_url = worker.page.url
+                            if sticky and owned_chat_url(completed_url):
+                                if owned_chat_url(native_url or "") and native_url != completed_url:
+                                    raise GatewayError(
+                                        "browser_context_changed",
+                                        "The response's chat changed during generation; "
+                                        "no correction was submitted and no new chat was created.",
+                                        409,
+                                    ) from None
+                                native_url = completed_url
                             timings["validation_issue"] = getattr(
                                 exc, "validation_issue", "unknown"
                             )
@@ -614,7 +955,7 @@ class ChatService:
                                 task = current_task
                                 self.tasks.add(task)
                             # Yielding and waiting allow disconnect cancellation before
-                            # creating another chat. The original deadline is unchanged.
+                            # submitting a correction. The original deadline is unchanged.
                             await asyncio.sleep(0.5)
                             # Correct a completed, unexposed answer in its own
                             # verified browser conversation. This is a format
@@ -648,7 +989,7 @@ class ChatService:
                                         )
                                         if (
                                             current
-                                            and attempt == 0
+                                            and (sticky or attempt == 0)
                                             and unchanged
                                             and self.settings.deepthink_enabled
                                             == thinking_at_prepare
@@ -664,18 +1005,31 @@ class ChatService:
                                             )
                                         ):
                                             repair_signature = current
+                            except GatewayError as probe_error:
+                                if probe_error.kind in CONTROL_BLOCKS:
+                                    raise
                             except Exception:
                                 pass
-                            repair_same_chat = bool(
-                                sticky and attempt == 0 and owned_chat_url(worker.page.url)
-                            )
+                            repair_same_chat = bool(sticky and owned_chat_url(completed_url))
+                            if sticky and (
+                                not repair_same_chat
+                                or worker.page.url != completed_url
+                                or (
+                                    owned_chat_url(native_url or "") and native_url != completed_url
+                                )
+                            ):
+                                raise GatewayError(
+                                    "browser_context_changed",
+                                    "The completed response's chat is unavailable for correction; "
+                                    "no correction was submitted and no new chat was created.",
+                                    409,
+                                ) from None
                             if repair_signature or repair_same_chat:
-                                if repair_signature is None:
-                                    # A completed invalid answer is known not to
-                                    # have executed tools. If the optional DOM
-                                    # scan failed, rebase the complete request in
-                                    # this same chat before considering replacement.
-                                    repair_prompt = full_prompt
+                                # Every permitted sticky-mode correction stays
+                                # in the completed answer's chat. A missing DOM
+                                # signature is not evidence of exhaustion and
+                                # does not justify resending the full dossier.
+                                repair_url = completed_url
                                 repair_chars = accumulated
                                 repair_bytes = accumulated_bytes
                                 repair_turns += (
@@ -683,6 +1037,7 @@ class ChatService:
                                 ) + 1
                                 record = None
                                 timings["response_repair"] = "same_chat"
+                                timings["response_repair_count"] = attempt + 1
                                 continue
                             repair_chars, repair_turns = 0, 0
                             repair_bytes = 0
@@ -715,12 +1070,20 @@ class ChatService:
                         + attempt_reasoning_bytes
                     )
                     signature_after = None
+                    receipt_after = None
                     try:
                         async with asyncio.timeout(min(30, max(0, deadline - perf_counter()))):
-                            signature_after = await worker.adapter.conversation_signature()
-                            if signature and (
-                                await worker.adapter.conversation_signature(previous=True)
-                                != signature
+                            if sticky and hasattr(worker.adapter, "conversation_receipt"):
+                                receipt_after = await worker.adapter.conversation_receipt()
+                            if not receipt_after:
+                                signature_after = await worker.adapter.conversation_signature()
+                            if (
+                                signature
+                                and not receipt_after
+                                and (
+                                    await worker.adapter.conversation_signature(previous=True)
+                                    != signature
+                                )
                             ):
                                 # The website can remeasure its virtual rows just
                                 # after generation. Recheck the complete public DOM
@@ -800,7 +1163,15 @@ class ChatService:
                             + repair_turns
                             + 1,
                             browser_bytes,
+                            receipt=receipt_after,
+                            native_tail=(
+                                worker.adapter.continuity_checkpoint(receipt_after)
+                                if receipt_after
+                                and hasattr(worker.adapter, "continuity_checkpoint")
+                                else None
+                            ),
                         )
+                    timings["hybrid_receipt_available"] = bool(receipt_after)
                     timings["hybrid_browser_chars"] = browser_chars
                     timings["hybrid_browser_bytes"] = browser_bytes
                     timings["hybrid_submitted_chars"] = len(prompt)
@@ -849,62 +1220,23 @@ class ChatService:
                 "browser_error", "Browser interaction failed; run inspect or check login.", 502
             ) from None
         finally:
-            if hybrid_key and not successful:
-                self.hybrid.forget(hybrid_key)
-                # Retain only an owned chat locator after a failed request. Its
-                # transcript is uncertain: the next request must rebase in full,
-                # never blindly append or automatically replay submitted work.
-                if sticky and worker:
-                    retained_url = (
-                        worker.page.url if prepared_chat else record.url if record else ""
-                    )
-                    if owned_chat_url(retained_url):
-                        self.hybrid.retain_locator(
-                            hybrid_key,
-                            request._hybrid_epoch,
-                            request,
-                            retained_url,
-                        )
-            # Shield abort/recovery state updates from HTTP disconnect cancellation.
-            with anyio.CancelScope(shield=True):
-                if (
-                    worker
-                    and not successful
-                    and timings.get("error_kind") != "browser_busy"
-                    and worker.submission
-                    not in {
-                        SubmissionState.COMPLETED,
-                        SubmissionState.REJECTED,
+            # Worker state/checkpoint cleanup already completed under its lease.
+            timings["duration_ms"] = (perf_counter() - started) * 1000
+            self.metrics.record(timings, successful)
+            logging.getLogger("gateway").info(
+                "request_finished",
+                extra={
+                    "fields": {
+                        "request_id": request_id,
+                        **timings,
+                        "status": "successful" if successful else "failed",
                     }
-                ):
-                    worker.state = WorkerState.RECOVERING
-                    try:
-                        async with asyncio.timeout(self.settings.shutdown_timeout_seconds):
-                            await worker.abort()
-                    except Exception:
-                        worker.state = WorkerState.FAILED
-                if worker:
-                    timings.update(worker.timings)
-                timings["duration_ms"] = (perf_counter() - started) * 1000
-                self.metrics.record(timings, successful)
-                logging.getLogger("gateway").info(
-                    "request_finished",
-                    extra={
-                        "fields": {
-                            "request_id": request_id,
-                            **timings,
-                            "status": "successful" if successful else "failed",
-                        }
-                    },
-                )
-                self.tasks.discard(task)
-                if not self.tasks:
-                    self.drained.set()
+                },
+            )
+            self.tasks.discard(task)
+            if not self.tasks:
+                self.drained.set()
 
     async def shutdown(self) -> None:
         self.scheduler.accepting = False
-        try:
-            await asyncio.wait_for(self.drained.wait(), self.settings.shutdown_timeout_seconds)
-        except TimeoutError:
-            for task in self.tasks.copy():
-                task.cancel()
+        await drain_tasks(self.tasks, self.drained, self.settings.shutdown_timeout_seconds)

@@ -1,4 +1,4 @@
-"""Bounded pure-ASGI admission/authentication without an extra streaming task boundary."""
+"""Bounded ASGI admission and one disconnect owner for each complete request."""
 
 import asyncio
 import logging
@@ -6,6 +6,7 @@ import secrets
 from time import perf_counter
 from uuid import uuid4
 
+import anyio
 from starlette.responses import JSONResponse
 
 from app.errors import GatewayError
@@ -14,8 +15,9 @@ CHAT_PATHS = {"/v1/chat/completions", "/chat/completions"}
 
 
 class GatewayMiddleware:
-    def __init__(self, app, settings):
+    def __init__(self, app, settings, lifecycle=None):
         self.app, self.settings = app, settings
+        self.lifecycle = lifecycle
         self.active = 0
 
     async def __call__(self, scope, receive, send):
@@ -77,6 +79,8 @@ class GatewayMiddleware:
         ) or (scope["path"].startswith("/internal/target-browser/") and scope["method"] == "POST")
         if not is_chat:
             return await self.app(scope, receive, emit)
+        if self.lifecycle is not None and not self.lifecycle.accepting:
+            return await reject("server_stopping", "Gateway is shutting down.", 503)
         if self.active >= self.settings.max_http_requests:
             return await reject("server_busy", "HTTP admission limit reached.", 429)
         self.active += 1
@@ -115,10 +119,62 @@ class GatewayMiddleware:
                     return {"type": "http.request", "body": bytes(payload), "more_body": False}
                 return await receive()
 
-            await self.app(scope, body_receive, emit)
+            # One receive owner watches the ENTIRE request, including readiness
+            # and acquisition before chat creates its response. Forward the
+            # disconnect event to consumers without competing socket readers.
+            disconnected = asyncio.Event()
+            state["client_disconnected"] = disconnected
+
+            async def watch_disconnect():
+                while True:
+                    if (await receive())["type"] == "http.disconnect":
+                        disconnected.set()
+                        return
+
+            async def connected_receive():
+                nonlocal sent_body
+                if not sent_body:
+                    return await body_receive()
+                await disconnected.wait()
+                return {"type": "http.disconnect"}
+
+            watching = asyncio.create_task(watch_disconnect(), name="http-disconnect")
+            producing = None
+            try:
+                # Already queued cancellation wins before any endpoint can Send.
+                await asyncio.sleep(0)
+                if watching.done():
+                    watching.result()
+                    return
+                producing = asyncio.create_task(
+                    self.lifecycle.run(lambda: self.app(scope, connected_receive, emit))
+                    if self.lifecycle is not None
+                    else self.app(scope, connected_receive, emit),
+                    name="http-request",
+                )
+                finished, _ = await asyncio.wait(
+                    [producing, watching], return_when=asyncio.FIRST_COMPLETED
+                )
+                if watching in finished:
+                    watching.result()
+                    return
+                await producing
+            finally:
+                watching.cancel()
+                if producing is not None and not producing.done() and not producing.cancelling():
+                    producing.cancel()
+                with anyio.CancelScope(shield=True):
+                    await asyncio.gather(
+                        watching,
+                        *([producing] if producing is not None else []),
+                        return_exceptions=True,
+                    )
         except TimeoutError:
             if not started:
                 await reject("request_timeout", "Request body deadline exceeded.", 408)
+        except GatewayError as exc:
+            if not started:
+                await reject(exc.kind, exc.message, exc.status)
         except Exception as exc:
             logging.getLogger("gateway").error(
                 "http_failed",

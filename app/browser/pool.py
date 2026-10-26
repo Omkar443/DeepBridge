@@ -18,10 +18,12 @@ class WorkerPool:
 
     async def acquire(self) -> BrowserWorker:
         worker = await self.available.get()
+        worker.lease_active = True
         worker.state = WorkerState.BUSY
         return worker
 
     def release(self, worker: BrowserWorker) -> None:
+        worker.lease_active = False
         if worker.state == WorkerState.BUSY:
             worker.state = WorkerState.READY
             self.available.put_nowait(worker)

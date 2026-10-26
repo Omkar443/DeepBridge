@@ -10,14 +10,18 @@ from time import monotonic
 from urllib.parse import urlsplit
 from uuid import uuid4
 
-from playwright.async_api import BrowserContext, Page, Playwright, async_playwright
+from playwright.async_api import BrowserContext, Page, Playwright
+from playwright.async_api import Error as BrowserError
 
-from app.browser.launch import launch_options
 from app.errors import GatewayError
+from app.target_application import TargetApplication, application_url
 from app.target_approval import review_action, review_login
 from app.target_audit import AuditStore, digest, fail
+from app.target_cleanup import TargetCleanup
 from app.target_evidence import PREVIEW_CHARS, cookie_metadata, response_headers
 from app.target_http import MAX_CAPTURE, MAX_CAPTURE_ALLOWED, bounded_fetch
+from app.target_identity import identity_key, remember_identity
+from app.target_lifecycle import TargetLifecycle
 from app.target_login import TargetLogin
 from app.target_policy import (
     consequential_get,
@@ -29,6 +33,7 @@ from app.target_policy import (
     target_origin,
     within_scope,
 )
+from app.target_research import TargetResearch
 
 MAX_TEXT = PREVIEW_CHARS
 WRITE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
@@ -69,9 +74,42 @@ class TargetSession:
     navigation_capture: dict | None = field(default=None, repr=False)
     page_capture_bytes: int = MAX_CAPTURE
     active_action_id: str | None = None
+    context_closed: bool = False
+    page_crashed: bool = False
+    human_navigation_failed: bool = False
+    document_repair_after: float = 0
+    login_path: str = "/"
+    recovery_attempts: int = 0
+    recovery_after: float = 0
+    last_recovery: str | None = None
+    dispatch_started: bool = False
+    research_context: BrowserContext | None = field(default=None, repr=False)
+    research_page: Page | None = field(default=None, repr=False)
+    research_crashed: bool = False
+    research_rendering: bool = False
+    research_source_hash: str | None = field(default=None, repr=False)
+    research_bootstrap: str | None = None
+    native_request: dict | None = field(default=None, repr=False)
+    research_auth_headers: dict = field(default_factory=dict, repr=False)
+    application_access: bool = False
+    asset_origins: set = field(default_factory=set)
+    application_origins: set = field(default_factory=set)
+    application_responses: list = field(default_factory=list, repr=False)
+    application_response_slots: int = 0
+    application_cookie_sources: dict = field(default_factory=dict, repr=False)
+    render_document: dict | None = field(default=None, repr=False)
+    origin_auth_headers: dict = field(default_factory=dict, repr=False)
+    closing: bool = False
+    account_label: str = "default"
+    role_label: str = ""
+    account_confirmation_required: bool = False
 
 
-class TargetBrowserManager(TargetLogin):
+class TargetBrowserManager(
+    TargetLogin, TargetLifecycle, TargetResearch, TargetApplication, TargetCleanup
+):
+    local_auth_headers = LOCAL_AUTH_HEADERS
+
     def __init__(
         self,
         profile_root: Path,
@@ -85,6 +123,7 @@ class TargetBrowserManager(TargetLogin):
         self.sessions: dict[str, TargetSession] = {}
         self._playwright: Playwright | None = None
         self._guard = asyncio.Lock()
+        self._launch_lock = asyncio.Lock()
         self.reviewer = reviewer
         self.login_reviewer = login_reviewer
         self.login_timeout = 1200
@@ -92,6 +131,11 @@ class TargetBrowserManager(TargetLogin):
         self.tasks: set[asyncio.Task] = set()
         self.queue_timeout = 10
         self.action_timeout = 45
+        self.close_timeout = 10
+        self.opening = set()
+        self.retiring = {}
+        self.cleanup_owners = {}
+        self.closing = False
 
     @asynccontextmanager
     async def _action_lock(self, session):
@@ -103,12 +147,20 @@ class TargetBrowserManager(TargetLogin):
                 "server_busy", "Target action queue deadline exceeded.", 429
             ) from None
         try:
+            if session.closing:
+                raise GatewayError("target_closed", "This target is closing.", 410)
+            session.dispatch_started = False
             async with asyncio.timeout(self.action_timeout):
                 yield
         except TimeoutError:
-            raise GatewayError(
+            error = GatewayError(
                 "request_timeout", "Target action timed out; it was not replayed.", 504
-            ) from None
+            )
+            error.target_request_dispatched = session.dispatch_started
+            raise error from None
+        except GatewayError as error:
+            error.target_request_dispatched = session.dispatch_started
+            raise
         finally:
             session.active_action_id = None
             session.lock.release()
@@ -120,6 +172,9 @@ class TargetBrowserManager(TargetLogin):
         write_paths: tuple[str, ...] = (),
         write_methods: tuple[str, ...] = (),
         require_resume: bool = False,
+        *,
+        account_label: str = "default",
+        role_label: str | None = None,
     ) -> dict:
         origin = target_origin(url)
         scoped_url(origin, urlsplit(url).path or "/")
@@ -128,95 +183,77 @@ class TargetBrowserManager(TargetLogin):
         methods = tuple(sorted(set(write_methods)))
         if any(m not in WRITE_METHODS for m in methods) or bool(writes) != bool(methods):
             fail("Write paths and supported methods must be set together.")
-        session_id = hashlib.sha256(origin.encode()).hexdigest()[:16]
+        account_label, session_id = identity_key(origin, account_label, role_label)
         async with self._guard:
-            if session_id in self.sessions:
-                session = self.sessions[session_id]
-                if session.page.is_closed():
-                    candidates = [page for page in session.context.pages if not page.is_closed()]
-                    if candidates and (
-                        session.manual or self._on_target(session, candidates[0].url)
-                    ):
-                        session.page = candidates[0]
-                if require_resume and not session.page.is_closed():
-                    async with session.lock:
-                        await session.page.bring_to_front()
-                        return self._public_session(session_id, session)
-                if (session.read_paths, session.write_paths, session.write_methods) != (
-                    reads,
-                    writes,
-                    methods,
-                ):
-                    fail("Close the target before changing its scope.", 409)
-                if not session.page.is_closed():
-                    async with session.lock:
-                        session.manual = True
-                        session.armed = False
-                        for proposal in session.proposals.values():
-                            proposal["task"].cancel()
-                        session.proposals.clear()
-                        await session.page.bring_to_front()
-                    return self._public_session(session_id, session)
-                await session.context.close()
-                if session.login_task and not session.login_task.done():
-                    session.login_task.cancel()
-                for proposal in session.proposals.values():
-                    proposal["task"].cancel()
-                del self.sessions[session_id]
-            if len(self.sessions) >= 4:
-                fail("Close a target before opening another.", 429)
-            if self._playwright is None:
-                self._playwright = await async_playwright().start()
-            profile = self.profile_root / session_id
-            profile.mkdir(parents=True, exist_ok=True, mode=0o700)
-            try:
-                context = await self._playwright.chromium.launch_persistent_context(
-                    str(profile.resolve()),
-                    headless=self.headless,
-                    viewport={"width": 1365, "height": 900},
-                    service_workers="block",
-                    accept_downloads=False,
-                    **({"channel": "chromium"} if self.headless else {}),
-                    **launch_options(self._playwright),
-                )
-                page = context.pages[0] if context.pages else await context.new_page()
-                session = TargetSession(
-                    origin, context, page, asyncio.Lock(), reads, writes, methods
-                )
-                session.require_resume = require_resume
-                if require_resume:
-                    session.login_id = uuid4().hex
-                try:
-                    session.user_agent = await page.evaluate("navigator.userAgent")
-                except Exception:
-                    pass
-                await context.route("**/*", lambda route: self._route(session, route))
-
-                async def remember_auth(request):
-                    if session.manual and self._on_target(session, request.url):
-                        headers = await request.all_headers()
-                        if session.manual:
-                            session.auth_headers.update(
-                                {k: v for k, v in headers.items() if k in LOCAL_AUTH_HEADERS}
-                            )
-
-                context.on("request", remember_auth)
-
-                async def websocket(socket):
-                    if session.manual:
-                        socket.connect_to_server()
-                    else:
-                        await socket.close()
-
-                await context.route_web_socket("**/*", websocket)
+            if self.closing:
+                fail("Target service is shutting down.", 503)
+            if session_id in self.opening or session_id in self.retiring:
+                fail("This target profile is opening or closing; retry after cleanup.", 409)
+            session = self.sessions.get(session_id)
+            if session is None:
+                if len(self.sessions) + len(self.opening) + len(self.retiring) >= 4:
+                    fail("Close a target before opening another.", 429)
+                self.opening.add(session_id)
+        if session is not None:
+            if role_label is not None and session.role_label != role_label:
+                fail("Close this account profile before changing its role label.", 409)
+            if not require_resume and (
+                session.read_paths,
+                session.write_paths,
+                session.write_methods,
+            ) != (reads, writes, methods):
+                fail("Close the target before changing its scope.", 409)
+            async with self._action_lock(session):
+                await self._ensure_target_page(session_id, session)
+                if not require_resume:
+                    session.manual, session.armed = True, False
+                    for proposal in session.proposals.values():
+                        proposal["task"].cancel()
+                    session.proposals.clear()
+                await session.page.bring_to_front()
+            return self._public_session(session_id, session)
+        context = None
+        launching = None
+        try:
+            selected_role = remember_identity(
+                self.profile_root, session_id, origin, account_label, role_label
+            )
+            launching = asyncio.create_task(self._launch_target(session_id), name="target-launch")
+            # A canceled caller cannot lose a browser that completes launch late.
+            context, page = await asyncio.shield(launching)
+            session = TargetSession(origin, context, page, asyncio.Lock(), reads, writes, methods)
+            session.account_label, session.role_label = account_label, selected_role
+            session.require_resume = require_resume
+            self._load_application_policy(session)
+            parts = urlsplit(url)
+            session.login_path = (parts.path or "/") + ("?" + parts.query if parts.query else "")
+            if require_resume:
+                session.login_id = uuid4().hex
+            await self._install_target_controls(session)
+            async with self._guard:
+                if self.closing:
+                    fail("Target service is shutting down.", 503)
                 self.sessions[session_id] = session
-            except Exception as exc:
-                if not self.sessions:
-                    await self._playwright.stop()
-                    self._playwright = None
-                raise GatewayError(
-                    "browser_unavailable", "Target Chromium could not start.", 503
-                ) from exc
+                self._refresh_identity_confirmations()
+        except BaseException as exc:
+
+            async def dispose():
+                if launching is None:
+                    return
+                try:
+                    late_context, _ = await launching
+                except Exception:
+                    return  # Launch failed without transferring any context.
+                await late_context.close()
+
+            await self._retire(session_id, dispose)
+            if isinstance(exc, (asyncio.CancelledError, GatewayError)):
+                raise
+            raise GatewayError(
+                "browser_unavailable", "Target Chromium could not start.", 503
+            ) from exc
+        finally:
+            self.opening.discard(session_id)
         try:
             await page.goto(url, wait_until="domcontentloaded", timeout=30000)
         except Exception:
@@ -224,49 +261,79 @@ class TargetBrowserManager(TargetLogin):
         return self._public_session(session_id, session)
 
     async def _route(self, session, route):
-        if session.manual:
-            return await route.continue_()
         request = route.request
+        document = session.render_document
+        if (
+            document
+            and request.url == document["url"]
+            and request.is_navigation_request()
+            and request.frame == session.research_page.main_frame
+        ):
+            session.render_document = None
+            return await route.fulfill(
+                status=document["status"], headers=document["headers"], body=document["body"]
+            )
+        if (
+            session.research_bootstrap == request.url
+            and request.is_navigation_request()
+            and request.frame == session.research_page.main_frame
+        ):
+            return await route.fulfill(
+                body="<!doctype html><html><body></body></html>", content_type="text/html"
+            )
         try:
+            expected = session.native_request
+            explicit = (
+                expected is not None
+                and request.url == expected["url"]
+                and request.method == expected["method"]
+                and request.post_data == expected["body"]
+            )
+            preflight = (
+                expected is not None
+                and request.url == expected["url"]
+                and request.method == "OPTIONS"
+                and request.headers.get("access-control-request-method", "").upper()
+                == expected["method"]
+            )
+            origin = target_origin(public_url(request.url))
+            approved_origin = (
+                origin == session.origin
+                or (session.application_access and origin in session.application_origins)
+                or (
+                    origin in session.asset_origins and request.method in {"GET", "HEAD", "OPTIONS"}
+                )
+            )
             allowed = (
-                target_origin(public_url(request.url)) == session.origin
-                and request.method in {"GET", "HEAD"}
-                and within_scope(request.url.removeprefix(session.origin), session.read_paths)
-                and not consequential_get(request.url)
-            )
-            if not allowed:
-                self._network(session, request, blocked=True)
+                (explicit or preflight) and approved_origin
+            ) or self._application_request_allowed(session, request, origin)
+            if not allowed or (
+                request.is_navigation_request() and request.frame.page != session.research_page
+            ):
+                self._network(session, request, blocked=True, reason="application_policy")
                 return await route.abort()
-            # Bound subresource downloads and prevent Chromium redirect bypasses.
-            response = await bounded_fetch(
-                session.context,
-                request.url,
-                request.method,
-                headers=await request.all_headers(),
-                capture_bytes=session.page_capture_bytes
-                if request.is_navigation_request()
-                else MAX_CAPTURE,
-            )
-            self._network(
-                session,
-                request,
-                status=response.status,
-                truncated=response.truncated,
-                elapsed_ms=response.elapsed_ms,
-            )
-            if request.is_navigation_request() and request.frame == session.page.main_frame:
-                session.navigation_capture = {
-                    "response": await self._response_details(session, response, request.url)
-                }
-            if 300 <= response.status < 400 or response.truncated:
+            if request.redirected_from is not None and not session.research_rendering:
+                self._network(session, request, blocked=True, reason="redirect_follow_blocked")
                 return await route.abort()
-            headers = {
-                k: v
-                for k, v in response.headers.items()
-                if k
-                not in {"content-encoding", "content-length", "transfer-encoding", "set-cookie"}
-            }
-            await route.fulfill(status=response.status, headers=headers, body=response.body)
+            if session.application_access and origin in session.application_origins:
+                await self._seed_application_cookies(session, request.url)
+            observation = self._network(session, request, blocked=False)
+            if request.resource_type in {"fetch", "xhr"}:
+                payload = request.post_data
+                observation["request_body"] = await self._sanitize(session, (payload or "")[:65536])
+                observation["request_body_truncated"] = bool(payload and len(payload) > 65536)
+            if (
+                not explicit
+                and not preflight
+                and origin in {session.origin, *session.application_origins}
+            ):
+                headers = await request.all_headers()
+                values = {key: value for key, value in headers.items() if key in LOCAL_AUTH_HEADERS}
+                if origin == session.origin:
+                    session.research_auth_headers.update(values)
+                else:
+                    session.origin_auth_headers.setdefault(origin, {}).update(values)
+            await route.continue_()
         except Exception:
             self._network(session, request, blocked=True, reason="transport_or_scope_failure")
             await route.abort()
@@ -274,28 +341,52 @@ class TargetBrowserManager(TargetLogin):
     @staticmethod
     def _network(session, request, **details):
         session.network_count += 1
-        session.network.append(
-            {
-                "url": evidence_url(request.url, session.secret_values),
-                "method": request.method,
-                "resource_type": request.resource_type,
-                **details,
-            }
-        )
+        observation = {
+            "url": evidence_url(request.url, session.secret_values),
+            "method": request.method,
+            "resource_type": request.resource_type,
+            **details,
+        }
+        session.network.append(observation)
+        return observation
+
+    def _refresh_identity_confirmations(self):
+        for session in self.sessions.values():
+            session.account_confirmation_required = (
+                sum(other.origin == session.origin for other in self.sessions.values()) > 1
+            )
 
     @staticmethod
     def _public_session(session_id: str, session: TargetSession) -> dict:
         return {
             "session_id": session_id,
             "origin": session.origin,
+            "account_label": session.account_label,
+            "role_label": session.role_label,
+            "role_label_verified": False,
+            "account_confirmation_required": session.account_confirmation_required,
             "opened": not session.page.is_closed(),
             "read_paths": session.read_paths,
             "write_paths": session.write_paths,
             "write_methods": session.write_methods,
+            "application_access": session.application_access,
+            "asset_origins": sorted(session.asset_origins),
+            "application_origins": sorted(session.application_origins),
             "manual_login": session.manual,
             "login_state": session.login_state,
             "login_id": session.login_id,
             "resume_required": session.require_resume and session.manual,
+            "authentication_verified": None,
+            "authentication_state": "unverified",
+            "authentication_note": "Unknown until scoped account evidence is checked; "
+            "this is not evidence of a logged-out account.",
+            "browser_role": "human_login",
+            "testing_context_open": session.research_page is not None
+            and not session.research_page.is_closed(),
+            "browser_recovery": {
+                "attempts": session.recovery_attempts,
+                "last": session.last_recovery,
+            },
         }
 
     def session(self, session_id):
@@ -306,14 +397,29 @@ class TargetBrowserManager(TargetLogin):
 
     @staticmethod
     def _validate(session, operation, path, method, body):
-        scoped_url(session.origin, path)
+        url = application_url(session, path)
+        external = target_origin(public_url(url)) != session.origin
+        if (
+            external
+            and method not in {"GET", "HEAD"}
+            and target_origin(public_url(url)) not in session.application_origins
+        ):
+            fail("Asset dependencies allow reads only.", 403)
+        if external and operation == "page":
+            fail("Render the primary target page; inspect approved API origins with get/request.")
         if method not in {"GET", *WRITE_METHODS}:
             fail("Unsupported target request method.")
         if body is not None and (method == "GET" or len(body.encode()) > 8192):
             fail("Invalid or oversized request body.")
         if operation in {"page", "get", "compare"} or method == "GET":
-            if not within_scope(path, session.read_paths):
+            if not external and not within_scope(
+                url.removeprefix(session.origin), session.read_paths
+            ):
                 fail("Path is outside the read scope.", 403)
+        elif session.application_access and (
+            external or within_scope(url.removeprefix(session.origin), session.read_paths)
+        ):
+            return
         elif method not in session.write_methods or not within_scope(path, session.write_paths):
             fail("Method or path is outside the write scope.", 403)
 
@@ -411,6 +517,9 @@ class TargetBrowserManager(TargetLogin):
                 action_id,
             )
             result["action_id"] = action_id
+            result["browser_recovery"] = self._public_session(session_id, self.session(session_id))[
+                "browser_recovery"
+            ]
             self.audit.finish_action(session_id, action_id, "completed", {"result": result})
             return result
         except asyncio.CancelledError:
@@ -429,7 +538,11 @@ class TargetBrowserManager(TargetLogin):
                 session_id,
                 action_id,
                 "blocked",
-                {"error": exc.payload()["error"], "automatic_replay": False},
+                {
+                    "error": exc.payload()["error"],
+                    "automatic_replay": False,
+                    "target_request_dispatched": getattr(exc, "target_request_dispatched", None),
+                },
             )
             raise
         except Exception:
@@ -469,6 +582,7 @@ class TargetBrowserManager(TargetLogin):
                     else "expired"
                 }
             if operation == "status":
+                await self._ensure_target_page(session_id, session)
                 on_target = self._on_target(session, session.page.url)
                 return {
                     **self._public_session(session_id, session),
@@ -477,10 +591,6 @@ class TargetBrowserManager(TargetLogin):
                 }
             if operation not in {"get", "page", "request", "compare"}:
                 fail("Unsupported target operation.")
-            if session.page.is_closed():
-                raise GatewayError(
-                    "browser_unavailable", "Reopen the target browser manually.", 503
-                )
             verb = method.upper() if operation == "request" else "GET"
             if not 65536 <= capture_bytes <= MAX_CAPTURE_ALLOWED:
                 fail("Capture limit must be between 64 KiB and 16 MiB.")
@@ -488,20 +598,15 @@ class TargetBrowserManager(TargetLogin):
             self.audit.capacity()  # Reject before network I/O if evidence cannot be retained.
             if identity not in {"authenticated", "anonymous"}:
                 fail("Unsupported request identity.")
-            anonymous_during_login = (
-                session.manual
-                and identity == "anonymous"
-                and verb == "GET"
-                and operation in {"get", "request"}
+            anonymous_http = (
+                identity == "anonymous" and verb == "GET" and operation in {"get", "request"}
             )
-            if session.require_resume and session.manual and not anonymous_during_login:
-                raise GatewayError(
-                    "login_required",
-                    "Finish manual login and Resume before authenticated testing. "
-                    "Anonymous GETs remain available.",
-                    409,
-                )
-            if verb != "GET" or approval_id or consequential_get(path):
+
+            def approved_action():
+                if session.application_access:
+                    return None  # Explicit human-owned per-target application authorization.
+                if verb == "GET" and not approval_id and not consequential_get(path):
+                    return None
                 if operation in {"page", "compare"}:
                     fail("Use an explicitly approved request for this consequential path.", 403)
                 proposal = session.proposals.get(approval_id)
@@ -513,16 +618,16 @@ class TargetBrowserManager(TargetLogin):
                     != digest({"method": verb, "path": path, "body": body, "identity": identity})
                 ):
                     fail("This exact action requires a fresh desktop approval.", 403)
-                proposal["state"] = "consumed"  # Never replay failed or uncertain writes.
-            if not anonymous_during_login:
-                session.manual = False
-            if not session.armed and not anonymous_during_login:
-                await session.page.goto("about:blank")
-                for extra in session.context.pages:
-                    if extra != session.page:
-                        await extra.close()
-                session.armed = True
-            await self._sanitize(session, "")
+                return proposal
+
+            approved_action()  # Reject unapproved actions before browser repair.
+            if not anonymous_http:
+                await self._prepare_target_browser(session_id, session)
+            # Rebuilding a profile revokes proposals. Recheck after preparation,
+            # and consume only now, before a single actual dispatch.
+            proposal = approved_action()
+            if proposal is not None:
+                proposal["state"] = "consumed"
             if operation == "compare":
                 anonymous = await self._request(
                     session_id, session, path, "GET", None, "anonymous", capture_bytes=capture_bytes
@@ -555,18 +660,35 @@ class TargetBrowserManager(TargetLogin):
                 session.page_capture_bytes = capture_bytes
                 session.network.clear()
                 session.network_count = 0
+                page = session.research_page
                 try:
-                    await session.page.goto(
+                    session.dispatch_started = True
+                    captured = await self._native_fetch(
+                        session,
                         scoped_url(session.origin, path),
-                        wait_until="domcontentloaded",
-                        timeout=30000,
+                        "GET",
+                        None,
+                        {**session.auth_headers, **session.research_auth_headers},
+                        capture_bytes,
                     )
-                    actual = session.page.url.removeprefix(session.origin)
-                    if not self._on_target(session, session.page.url) or not within_scope(
+                    session.navigation_capture = {
+                        "response": await self._response_details(
+                            session, captured, scoped_url(session.origin, path)
+                        )
+                    }
+                    if captured.truncated or 300 <= captured.status < 400:
+                        raise GatewayError(
+                            "page_capture_incomplete", "Use the captured HTTP evidence.", 503
+                        )
+                    render_metadata = await self._render_application(
+                        session, captured, scoped_url(session.origin, path)
+                    )
+                    actual = page.url.removeprefix(session.origin)
+                    if not self._on_target(session, page.url) or not within_scope(
                         actual, session.read_paths
                     ):
                         fail("Page left the registered scope.", 403)
-                    page_data = await session.page.evaluate(PAGE_SCRIPT)
+                    page_data = await page.evaluate(PAGE_SCRIPT)
                     safe_data = await self._page_details(session, page_data)
                     response = {
                         **(session.navigation_capture or {}).get("response", {}),
@@ -581,7 +703,16 @@ class TargetBrowserManager(TargetLogin):
                         {
                             "truncated": clipped or response.get("truncated", False),
                             "complete": not clipped and response.get("complete", True),
-                            "url": evidence_url(session.page.url, session.secret_values),
+                            "url": evidence_url(page.url, session.secret_values),
+                            "rendering": "isolated_authenticated_document",
+                            **render_metadata,
+                            "network_responses": list(session.application_responses),
+                            "network_response_limits": {
+                                "maximum_responses": 64,
+                                "maximum_body_bytes_each": 262144,
+                                "captured_responses": len(session.application_responses),
+                                "maximum_reached": session.application_response_slots >= 64,
+                            },
                             "network": list(session.network),
                             "network_truncated": session.network_count > len(session.network),
                             "page_available": True,
@@ -604,6 +735,7 @@ class TargetBrowserManager(TargetLogin):
                                 "page_available": False,
                                 "fallback": "captured_navigation_response",
                                 "network": list(session.network),
+                                "network_responses": list(session.application_responses),
                                 "message": "Rendering failed; this is the already captured HTTP "
                                 "response. No request was replayed.",
                             },
@@ -613,14 +745,34 @@ class TargetBrowserManager(TargetLogin):
                     raise GatewayError(
                         "browser_unavailable", "Scoped page read failed.", 503
                     ) from exc
+                finally:
+                    # A captured application's timers cannot keep generating
+                    # target traffic while the model is thinking or idle.
+                    session.research_rendering = False
             return await self._request(
                 session_id, session, path, verb, body, identity, recheck_of, capture_bytes
             )
 
-    async def _sanitize(self, session, text):
-        cookies = await session.context.cookies()
-        secrets = [c["value"] for c in cookies] + list(session.auth_headers.values())
-        for value in session.auth_headers.values():
+    async def _sanitize(self, session, text, *, browser_optional=False):
+        try:
+            cookies = await session.context.cookies()
+        except BrowserError:
+            if not browser_optional:
+                raise
+            cookies = []
+        if session.research_context is not None:
+            try:
+                cookies += await session.research_context.cookies()
+            except BrowserError:
+                pass
+        auth_values = list(session.auth_headers.values()) + list(
+            session.research_auth_headers.values()
+        )
+        auth_values += [
+            value for headers in session.origin_auth_headers.values() for value in headers.values()
+        ]
+        secrets = [c["value"] for c in cookies] + auth_values
+        for value in auth_values:
             scheme, separator, credential = value.partition(" ")
             if separator and scheme.lower() in {"bearer", "basic"}:
                 secrets.append(credential)
@@ -628,18 +780,21 @@ class TargetBrowserManager(TargetLogin):
         return redact(text, session.secret_values)
 
     async def _page_details(self, session, data):
-        async def clean(value, key=""):
+        await self._sanitize(session, "")
+        secrets = tuple(session.secret_values)
+
+        def clean(value, key=""):
             if isinstance(value, str):
                 if key in {"href", "src", "action"} and value:
-                    return evidence_url(value, session.secret_values)
-                return await self._sanitize(session, value)
+                    return evidence_url(value, secrets)
+                return redact(value, secrets)
             if isinstance(value, list):
-                return [await clean(item) for item in value]
+                return [clean(item) for item in value]
             if isinstance(value, dict):
-                return {key: await clean(item, key) for key, item in value.items()}
+                return {key: clean(item, key) for key, item in value.items()}
             return value
 
-        return await clean(data)
+        return clean(data)
 
     async def _response_details(self, session, response, url):
         from http.cookies import SimpleCookie
@@ -659,17 +814,24 @@ class TargetBrowserManager(TargetLogin):
         except (UnicodeError, LookupError):
             content = raw.decode("utf-8", errors="replace")
             lossy = True
-        safe = await self._sanitize(session, content)
+        safe = await self._sanitize(session, content, browser_optional=True)
         return {
             "status": response.status,
             "content_type": response.headers.get("content-type", ""),
             "body": safe,
             "truncated": response.truncated,
             "decode_lossy": lossy,
-            "complete": not response.truncated and not lossy,
+            "complete": not response.truncated
+            and not lossy
+            and not response.body_unavailable
+            and response.headers_complete,
+            "body_unavailable": response.body_unavailable,
+            "headers_complete": response.headers_complete,
             "body_sha256": hashlib.sha256(raw).hexdigest(),
             "redacted_body_sha256": hashlib.sha256(safe.encode()).hexdigest(),
-            "hash_scope": "captured_decoded_body_prefix"
+            "hash_scope": "unavailable_body"
+            if response.body_unavailable
+            else "captured_decoded_body_prefix"
             if response.truncated
             else "complete_decoded_body",
             "captured_bytes": len(raw),
@@ -688,43 +850,81 @@ class TargetBrowserManager(TargetLogin):
         self, sid, session, path, method, body, identity, recheck_of=None, capture_bytes=MAX_CAPTURE
     ):
         try:
+            url = application_url(session, path)
+            request_origin = target_origin(public_url(url))
             # Record current secret values before any response rotates cookies.
-            await self._sanitize(session, "")
+            await self._sanitize(session, "", browser_optional=identity == "anonymous")
             delivered_cookies = (
-                await session.context.cookies([scoped_url(session.origin, path)])
+                await session.research_context.cookies([url]) if identity == "authenticated" else []
+            )
+            session.dispatch_started = True
+            headers = {
+                **(
+                    session.auth_headers
+                    if identity == "authenticated" and request_origin == session.origin
+                    else {}
+                ),
+                **(
+                    session.research_auth_headers
+                    if identity == "authenticated" and request_origin == session.origin
+                    else {}
+                ),
+                **(
+                    session.origin_auth_headers.get(request_origin, {})
+                    if identity == "authenticated"
+                    else {}
+                ),
+                **({"Content-Type": "application/json"} if body is not None else {}),
+            }
+            response = (
+                await self._native_fetch(
+                    session,
+                    url,
+                    method,
+                    body,
+                    headers,
+                    capture_bytes,
+                )
                 if identity == "authenticated"
-                else []
+                else await bounded_fetch(
+                    session.context,
+                    url,
+                    method,
+                    body,
+                    headers={
+                        **({"User-Agent": session.user_agent} if session.user_agent else {}),
+                        **({"Origin": session.origin} if method != "GET" else {}),
+                        **headers,
+                        **({"Content-Type": "application/json"} if body is not None else {}),
+                    },
+                    authenticated=identity == "authenticated",
+                    capture_bytes=capture_bytes,
+                )
             )
-            response = await bounded_fetch(
-                session.context,
-                scoped_url(session.origin, path),
-                method,
-                body,
-                headers={
-                    **({"User-Agent": session.user_agent} if session.user_agent else {}),
-                    **({"Origin": session.origin} if method != "GET" else {}),
-                    **(session.auth_headers if identity == "authenticated" else {}),
-                    **({"Content-Type": "application/json"} if body is not None else {}),
-                },
-                authenticated=identity == "authenticated",
-                capture_bytes=capture_bytes,
-            )
-            result = await self._response_details(
-                session, response, scoped_url(session.origin, path)
-            )
+            result = await self._response_details(session, response, url)
             result["capture_limit_bytes"] = capture_bytes
             result["request_authentication"] = {
                 "identity": identity,
+                "account_label": session.account_label
+                if identity == "authenticated"
+                else "anonymous",
+                "role_label": session.role_label if identity == "authenticated" else "",
+                "role_label_verified": False,
+                "authentication_verified": None,
+                "verification_state": "unverified",
+                "transport": "native_chromium"
+                if identity == "authenticated"
+                else "isolated_http_client",
                 "cookie_names": [c["name"] for c in delivered_cookies],
-                "header_names": sorted(session.auth_headers) if identity == "authenticated" else [],
+                "header_names": sorted(headers) if identity == "authenticated" else [],
                 "values_exported": False,
             }
             return self._capture(
                 sid,
                 "get" if method == "GET" else "request",
-                await self._sanitize(session, path),
+                await self._sanitize(session, path, browser_optional=True),
                 method,
-                await self._sanitize(session, body) if body else None,
+                await self._sanitize(session, body, browser_optional=True) if body else None,
                 identity,
                 result,
                 recheck_of,
@@ -733,7 +933,10 @@ class TargetBrowserManager(TargetLogin):
             raise
         except Exception as exc:
             raise GatewayError(
-                "browser_unavailable", "Target request failed; writes are not retried.", 503
+                "target_request_failed",
+                "Target HTTP request or evidence capture failed. Inspect its receipt; "
+                "the request was not automatically replayed.",
+                503,
             ) from exc
 
     def _capture(self, sid, operation, path, method, body, identity, response, recheck_of=None):
@@ -762,6 +965,11 @@ class TargetBrowserManager(TargetLogin):
                     ),
                 },
                 "identity": identity,
+                "account_label": self.session(sid).account_label
+                if identity == "authenticated"
+                else "anonymous",
+                "role_label": self.session(sid).role_label if identity == "authenticated" else "",
+                "role_label_verified": False,
                 "response": response,
                 "recheck_of": recheck_of,
                 "snapshot_id": current["value"]["snapshot_id"] if current else None,
@@ -779,7 +987,7 @@ class TargetBrowserManager(TargetLogin):
                 }
         # Exact complete structures stay in the evidence record. Keep initial
         # multi-view results bounded, with explicit locators for the remainder.
-        for key in ("links", "forms", "scripts", "network", "headers"):
+        for key in ("links", "forms", "scripts", "network", "network_responses", "headers"):
             if key not in response:
                 continue
             from json import dumps
@@ -838,30 +1046,52 @@ class TargetBrowserManager(TargetLogin):
 
     async def close_target(self, sid):
         async with self._guard:
-            session = self.session(sid)
-            async with session.lock:
-                for proposal in session.proposals.values():
-                    proposal["task"].cancel()
-                if session.login_task and not session.login_task.done():
-                    session.login_task.cancel()
-                session.login_state = "closed"
-                session.login_event.set()
-                await session.context.close()
-                del self.sessions[sid]
-        return {"closed": True, "session_id": sid}
+            existing = self.cleanup_owners.get(sid)
+            session = self.sessions.get(sid)
+        if existing is not None:
+            settled = await self._retire(sid, existing)
+            return {
+                "closed": settled,
+                "state": "closed" if settled else "closing",
+                "session_id": sid,
+            }
+        if session is None:
+            self.session(sid)  # Preserve the normal unknown-session error.
+        try:
+            async with asyncio.timeout(self.queue_timeout):
+                await session.lock.acquire()
+        except TimeoutError:
+            raise GatewayError(
+                "server_busy", "Target close queue deadline exceeded.", 429
+            ) from None
+        try:
+            session.closing = True
+            session.login_state = "closed"
+            session.login_event.set()
+            async with self._guard:
+                if self.sessions.get(sid) is session:
+                    del self.sessions[sid]
+                    self._refresh_identity_confirmations()
+        finally:
+            session.lock.release()
+        settled = await self._retire(sid, lambda: self._dispose_session(session))
+        return {"closed": settled, "state": "closed" if settled else "closing", "session_id": sid}
 
     async def close(self):
-        for task in self.tasks:
-            task.cancel()
-        await asyncio.gather(*self.tasks, return_exceptions=True)
-        for sid in list(self.sessions):
-            try:
-                async with asyncio.timeout(10):
-                    await self.close_target(sid)
-            except Exception:
-                pass
-        self.sessions.clear()
+        self.closing = True
+        for task in self.tasks.copy():
+            if not task.cancelling():
+                task.cancel()
+        await asyncio.gather(*self.tasks.copy(), return_exceptions=True)
+        await asyncio.gather(
+            *(self.close_target(sid) for sid in list(self.sessions)), return_exceptions=True
+        )
         if self._playwright is not None:
-            await self._playwright.stop()
+            async with asyncio.timeout(self.close_timeout):
+                await self._playwright.stop()
             self._playwright = None
+        if self.retiring:
+            _, pending = await asyncio.wait(set(self.retiring.values()), timeout=self.close_timeout)
+            if pending:
+                raise RuntimeError("Target cleanup is still owned; driver shutdown did not settle.")
         self.audit.close()

@@ -1,107 +1,89 @@
-# Operating SeekBridge 0.2.5
+# Operating DeepBridge 0.5.0
 
-Keep the API on loopback, use its generated bearer key, and run one ASGI process per
-browser profile. Use the launcher for lifecycle ownership and key/relay management.
-The combined `--login --start` command drains the authenticated owned API, waits for
-its profile lock to be released, verifies login, then starts again. It aborts if draining
-fails. Login alone requires `--stop` first. Run `--wsl` on Windows and `dsh` in WSL.
+Keep the gateway on loopback with its generated bearer key and run one ASGI
+process per browser profile. Use the managed launcher for ownership, relay and
+key management. Installation and updates are in [INSTALL.md](INSTALL.md).
 
-```powershell
-python seekbridge.py --setup --dev
-python seekbridge.py --login --start --wsl
-# Another terminal:
-python seekbridge.py --status
-python seekbridge.py --harness-config --wsl
-python seekbridge.py --harness-check --wsl
-python seekbridge.py --stop
-```
+## Maintenance and state
 
-Installation uses tested `requirements.lock` constraints and matching Playwright
-Chromium. Windows/Linux environments and browser caches are separate. Setup requires
-2 GiB free on the project drive; serving requires 256 MiB. Profiles and WSL/Docker
-virtual disks can grow further: monitor host and guest storage. `--doctor` reports
-free MiB. Extract the source ZIP on another machine, install Python 3.11+, run
-`--setup`, and log in normally there. Keys, profiles and `.env` are excluded.
-Serving also checks the gateway/profile drives on every chat request. Below
-`MIN_DISK_FREE_MIB` (256 by default), or if storage is unreadable, it returns HTTP 507
-before submitting a prompt; `/ready` reports `insufficient_storage` and free MiB.
-Restoring space restores readiness without replacing the browser. This checks the
-gateway drives; monitor the separate Harness home and WSL virtual-disk drive too.
+`deepbridge --status` checks the stack; `deepbridge --stop` gracefully drains its
+owned services. Finish/cancel active work before updating or changing browsers.
+Do not start another process against the same profile. Lifecycle actions verify
+owned process identity and preserve unrelated processes.
 
-The request path keeps Chromium warm, combines readiness checks, uses DOM events
-instead of response polling, and bounds cumulative snapshots. Plain stateless requests
-retain no gateway response history. Harness owns transcript replay and compaction.
+Gateway profiles, checkpoints, receipts and logs are private under `.data/`.
+Project archives stay with the managed workspace. Preserve them during updates.
+GitHub contains source/templates, not login state or research. Never publish
+`.env`, bearer keys, browser storage, captured traffic or local web URL tokens.
 
-| Limit | Default |
+## Recovery boundaries
+
+Known transient page-preparation and read-only preflight failures receive bounded
+retry/backoff. Generation observes the existing submitted response and can wait
+through a bounded recovery window. Completed malformed tool envelopes receive
+bounded correction; no tools are exposed before contract validation. Managed
+corrections retain the established native chat.
+
+A connection lost after Send does not prove rejection. Durable delivery metadata
+supports inspection of the existing response; uncertain prompts and consequential
+target requests are never automatically replayed. Persistent UI recovery rows
+explain decisions without entering model instructions. Heartbeats do not extend
+model idle or total deadlines.
+
+Restart recovery verifies the original native chat before continuation. Working
+chats receive new messages/results; replacement chats receive necessary context
+with verified ordered transfers when needed. Search has separate session/project
+ownership.
+
+CAPTCHA/MFA, account restrictions and expired login can still require human
+action. Those states are preserved, not bypassed. Website UI changes can require
+software updates. Finite validation cannot guarantee indefinite uptime.
+
+## Default bounds
+
+Defaults are configurable; see `.env.example` and `app/config.py`.
+
+| Boundary | Default |
 |---|---:|
-| Raw body (`MAX_REQUEST_BYTES`) | 2 MiB |
-| Active HTTP chat requests (`MAX_HTTP_REQUESTS`) | 64 |
-| Body upload deadline (`REQUEST_BODY_TIMEOUT_SECONDS`) | 10 s |
-| Browser workers (`BROWSER_WORKERS`) | 1 |
-| Pending worker requests (`MAX_PENDING_REQUESTS`) | 50 |
-| Prompt characters (`MAX_PROMPT_CHARS`) | 100000 |
-| Response characters (`MAX_RESPONSE_CHARS`) | 200000 |
-| Thinking characters (`MAX_REASONING_CHARS`) | 200000 |
-| Total request deadline (`REQUEST_TIMEOUT_SECONDS`) | 900 s |
-| Large prompt entry (`PROMPT_FILL_TIMEOUT_SECONDS`) | 60 s |
-| Generation deadline (`GENERATION_TIMEOUT_SECONDS`) | 840 s |
-| First activity / generation idle deadline | 120 s / 120 s |
-| SSE keep-alive interval (`STREAM_HEARTBEAT_SECONDS`) | 10 s |
-| Completed invalid stateless Harness envelope retries (`HARNESS_RESPONSE_RETRIES`) | 1 |
-| Progressive Harness final answer (`HARNESS_STREAM_FINAL_CONTENT`) | false |
+| Raw request | 8 MiB |
+| Active HTTP / pending browser requests | 64 / 50 |
+| Browser workers | 1 |
+| Upload deadline | 10 s |
+| Full working prompt | 900,000 characters |
+| Seed part | 48,000 characters / 64,000 UTF-8 bytes |
+| Answer / reasoning capture | 200,000 characters each |
+| Request / generation deadline | 900 s / 840 s |
+| First activity / generation idle | 120 s / 120 s |
+| Response recovery grace | 120 s, within overall bounds |
+| SSE heartbeat | 10 s |
+| Read-only Harness preflight | At most 3 attempts within 10 s |
+| Open target profiles | 4 |
+| Continuity checkpoint | 8 MiB / 4,096 records |
+| Runtime log rotation | 4 MiB plus 3 backups per managed log |
+| Transfer / audit / archive budgets | 512 MiB / 1 GiB / 2 GiB |
+| Minimum gateway/profile drive free space | 256 MiB |
 
-Oversized bodies are rejected before parsing or worker admission. Upload, queue,
-preparation, generation and send waits have deadlines. Tool prompt limits are checked
-before leasing. Disconnects stop generation when possible and quarantine the page;
-uncertain submissions are never retried. Errors do not echo arbitrary input keys/values.
-Thinking and answer text share a bounded latest-snapshot mailbox, then stream as separate
-channels. Harness answers are withheld until completion/validation by default; actual
-thinking streams live. Buffered answer revisions still count as generation activity.
-One completed invalid stateless envelope may be regenerated in a fresh ordinary chat
-within the original deadline. No invalid answer/tool call is exposed. Retry metadata is
-logged without content; retry notices use SSE comments. Progressive-answer and conversation
-extension requests cannot use this recovery. Thinking rewrites freeze that channel and
-record `reasoning_rewritten`; answer capture continues. Keep-alive comments preserve
-transport liveness without cancelling the pending
-DOM read or extending a stalled model generation. Replayed `reasoning_content` is accepted
-but excluded from UI transcript text. Stateless history and tool definitions still count
-toward the prompt limit. Managed DeepBridge uses durable project-context handoffs
-and exact archived evidence retrieval; see [PROJECT_MEMORY.md](PROJECT_MEMORY.md).
-Configuration/provider/key files commit after a complete flushed write; a full drive
-cannot silently truncate an existing configuration or leave a partly written new key.
-Exclusive key creation prevents concurrent launches from overwriting each other's key.
+No fixed turn/idle rollover applies by default. Native capacity is determined
+from observed website behavior; splitting messages cannot enlarge it. Capture
+bounds and output guidance do not promise exact tokenizer enforcement.
 
-The WSL relay uses one persistent multiplexed Windows helper, up to 16 channels and
-bounded queues with backpressure. Failed relays stop their owned API. It does not
-change firewall rules. `/health` checks process liveness without visiting DeepSeek;
-authenticated `/ready` requires idle ready pages and may be false during work.
-`/internal/stats` provides bounded timing/status samples. Logs contain metadata only.
+HTTP 507 can reject work before Send when storage is unavailable. Restore space
+without erasing research or uncertain receipts. Audit usage has a 90% soft
+threshold. Budget exhaustion is explicit; evidence is not silently deleted.
+Explicit archive export uses SQLite online backup, retaining committed WAL data
+and excluding browser profiles. Monitor Windows and WSL disks separately.
 
-CloudFront 403, login, verification and service limits preserve the visible page and
-pause automatic replacement. Resolve access normally there; the gateway only checks
-that existing DOM for restored readiness. It cannot modify upstream access policy.
-Normal intermediate-page navigation is awaited. Ordinary crashes use event-triggered
-recovery, opening replacements before closing the last headed tab.
-An existing page becoming usable signals readiness directly through a DOM observer,
-so normal verification does not require waiting for the periodic watchdog interval.
+## Monitoring and tested scope
 
-Before streaming, errors use HTTP status plus an error object. After streaming starts,
-SSE errors close without a successful finish or `[DONE]`: discard partial output.
-Keep client retries disabled for uncertain outcomes.
+`/health` checks liveness. Authenticated `/ready` checks idle browser readiness
+and may be false during active work. `/internal/stats` provides bounded metadata.
+Keep administration routes local and use their configured authentication. The
+WSL relay multiplexes bounded channels to Windows and recovers owned transport
+failures; it does not change firewall rules. A healthy relay alone does not prove
+new model activity.
 
-`--harness-check --wsl` uses an isolated home and two unpredictable harmless file values
-to prove read-tool execution and result replay. Failed checks emit metadata only.
-WSL `SIGBUS`/I/O errors indicate OS/storage trouble. Restarting WSL interrupts all
-its sessions and needs coordination; free host-drive space before restarting it.
-
-For native Windows, install Node.js and the official dsh package. The checker launches
-its JavaScript entry directly without a shell. Native and WSL checks use separate homes.
-`--harness-check --patch PATH` selects an existing provider overlay. Optional
-`SEEKBRIDGE_DSH_ENTRY` and `SEEKBRIDGE_CHECK_HOME` select an isolated installation/home.
-The actual coding acceptance check created a disposable Python project through Harness
-and its tests passed independently; see validation for the remaining OS limitations.
-
-Docker is optional: pinned dependencies, matching browser, nonroot user, enabled
-sandbox and explicit container port 8000. Authenticated container profiles require
-their own normal login and compatible OS/encryption environment. See validation for
-actual checks; tests cannot guarantee future website availability.
+Release checks cover 454 Python unit cases, 160 Chromium cases, 62 JavaScript
+cases, installed-Harness integrations and a measured two-hour, 406-cycle recovery
+run. Live website checks verified restart continuity and search reuse. See
+[VALIDATION.md](VALIDATION.md) for failed attempts and limits. An earlier private
+fixture-control 503 was not reproduced; its cause remains unproven.

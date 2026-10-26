@@ -1,0 +1,4 @@
+{"name":"deepbridge-recovery-ui","version":"1.0.0","type":"module",
+"exports":{".":"./index.mjs","./client":"./client.js","./package.json":"./package.json"},
+"dsh":{"client":{"inject":["@deepseek-ai/dsh-client-ui-chat",
+"@deepseek-ai/dsh-client-ui-conversation","@deepseek-ai/dsh-client-ui-renderer"],"platform":"web"}}}

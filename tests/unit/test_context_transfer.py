@@ -283,6 +283,28 @@ async def test_large_reconstruction_callback_is_split_before_send(tmp_path):
     assert worker.prompts[0].startswith("[SeekBridge multipart")
 
 
+async def test_proven_presend_activation_failure_can_reconstruct_without_replaying(tmp_path):
+    service, worker = fixture(tmp_path, hybrid_chat_reuse_until_failure=True)
+    original = worker.generate
+    reject_once = True
+
+    async def generate(prompt, **kwargs):
+        nonlocal reject_once
+        if prompt.startswith("[SeekBridge ACTIVATE") and reject_once:
+            reject_once = False
+            worker.submission = SubmissionState.PRE_SUBMIT
+            await kwargs["before_submit"]()
+            raise GatewayError("context_transfer_changed", "Pre-Send guard changed.", 409)
+        async for item in original(prompt, **kwargs):
+            yield item
+
+    worker.generate = generate
+    await run(service, request([Message(role="user", content="Full original research.\n" * 300)]))
+    assert len(worker.prepared) == 2
+    assert sum(p.startswith("[SeekBridge ACTIVATE") for p in worker.prompts) == 1
+    assert manifest(tmp_path)["state"] == "completed"
+
+
 @pytest.mark.parametrize("corruption", ["null", "{}", "bad-json", "missing-source", "bad-plan"])
 def test_invalid_saved_metadata_or_missing_source_never_silently_restarts(tmp_path, corruption):
     store = TransferStore(tmp_path)

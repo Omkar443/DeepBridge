@@ -135,3 +135,53 @@ async def test_actual_browser_resume_after_confirmed_part_does_not_duplicate_it(
     after = await page.evaluate("sentPrompts")
     assert after.count(before[0]) == 1
     assert re.search("ACTIVATE", after[-1])
+
+
+@pytest.mark.browser
+async def test_collapsed_native_source_keeps_completed_ack_proof_and_incremental_reuse(
+    browser_service,
+    tmp_path,
+    monkeypatch,
+):
+    service, worker, page = await configure(browser_service, tmp_path)
+    seed = request()
+    await run(service, seed)
+    original = worker.adapter.conversation_signature
+
+    async def signature(*, previous=False):
+        ack = await page.locator('[data-role="assistant"]').last.inner_text()
+        if ack.startswith("SEEKBRIDGE_ACK"):
+            # Native long-message collapse can leave the ACK mounted while
+            # showing only a user-message preview. It did not change submission.
+            await page.locator('[data-role="user"]').last.evaluate(
+                'el=>el.textContent=el.textContent.slice(0,180)+" [collapsed preview]"'
+            )
+            return None
+        return await original(previous=previous)
+
+    monkeypatch.setattr(worker.adapter, "conversation_signature", signature)
+    job = request(
+        continuation(seed)
+        + [Message(role="user", content="All prior evidence and pending work.\n" * 220)],
+        epoch="handoff",
+    )
+    await run(service, job)
+    assert job._harness_response["content"] == "Evidence checked."
+    count = len(await page.evaluate("sentPrompts"))
+    await run(service, request(continuation(job), epoch="handoff"))
+    assert len(await page.evaluate("sentPrompts")) == count + 1
+    assert service.metrics.samples[-1]["hybrid_mode"] == "reuse"
+
+
+@pytest.mark.browser
+async def test_cached_receipt_never_accepts_a_different_native_ack(browser_service, tmp_path):
+    service, worker, page = await configure(browser_service, tmp_path)
+    await run(service, request([Message(role="user", content="Complete source.\n" * 400)]))
+    prompts = await page.evaluate("sentPrompts")
+    part = prompts[-2]
+    ack = re.search(r"^SEEKBRIDGE_ACK .+$", part, re.M).group()
+    # Cache proof still requires the matching last native ACK in this chat.
+    await page.locator('[data-role="assistant"]').last.evaluate(
+        'el=>el.textContent="SEEKBRIDGE_ACK OTHER_TRANSFER 1/1 WRONG_HASH"'
+    )
+    assert not await worker.adapter.transfer_receipt(part, ack)

@@ -23,7 +23,22 @@ export function canonicalTarget(value) {
   return url;
 }
 
+// Named shortcuts are exact reviewed origins, never model-supplied domain guesses.
+// All other targets still need an explicit URL/host in the human declaration.
+const namedTargets = Object.freeze({flipkart:'https://www.flipkart.com'});
+function openingTarget(text) {
+  const first=text.split('\n').find(line=>line.trim())?.trim() || '';
+  const prefix=/^(?:(?:please|now|can you|could you|just|do nothing(?: else)?,?)\s+)*(?:open|launch|visit|navigate to|go to|bring up)\s+(?:(?:the|a)\s+)?(?:(?:login|sign.in)\s+(?:page|tab|window)\s+(?:of|for)\s+)?/i;
+  const match=prefix.exec(first);
+  if (!match) return null;
+  const token=first.slice(match[0].length).split(/\s+/)[0].replace(/[),.;!?]+$/, '');
+  if (Object.hasOwn(namedTargets,token.toLowerCase())) return canonicalTarget(namedTargets[token.toLowerCase()]);
+  if (declaredUrls(token).length !== 1) return null;
+  try {return canonicalTarget(token);} catch {return null;}
+}
+
 function startsWithTargetDirective(text) {
+  if (openingTarget(text)) return true;
   const first=text.split('\n').find(line=>line.trim())?.trim() || '';
   const prefix=/^(?:(?:please|now|can you|could you)\s+)*(?:test|audit|scan|investigate|check|hunt|target)\b\s*:?(?:\s+(?:the\s+)?(?:target|site|host))?\s+/i;
   const validToken=value=>{
@@ -49,7 +64,12 @@ function declaredUrls(text) {
 export function authorizedTarget(agent, requested) {
   const target = canonicalTarget(requested);
   for (const text of humanMessages(agent).reverse()) {
+    const deniedName=Object.entries(namedTargets).some(([name,origin])=>origin === target.origin &&
+      new RegExp("\\b(?:do\\s+not|don't|never|exclude|out.of.scope)\\b[^.!?\\n]{0,100}\\b"+name+"\\b",'i').test(text));
+    if (deniedName) throw new Error('This human message does not authorize opening that target.');
     const urls = declaredUrls(text);
+    const opening=openingTarget(text);
+    if (opening) urls.push(opening);
     if (!urls.length) continue;
     // A document containing the word "test" and a URL is not a human target
     // grant. Require a direct opening declaration at the start of the message.
@@ -58,7 +78,7 @@ export function authorizedTarget(agent, requested) {
     if (!startsWithTargetDirective(text)) continue;
     const origins = new Set(urls.map(url => url.origin));
     if (origins.size !== 1 || !origins.has(target.origin) ||
-        !/\b(?:test|testing|audit|hunt|hunting|target|scan|investigate|check)\b/i.test(text) ||
+        (!opening && !/\b(?:test|testing|audit|hunt|hunting|target|scan|investigate|check)\b/i.test(text)) ||
         denied)
       throw new Error('Declare one exact target in your own message, for example: Test https://example.com authenticated and anonymous. Use the CLI for custom write scope.');
     return target;
@@ -66,9 +86,11 @@ export function authorizedTarget(agent, requested) {
   throw new Error('Opening a target requires an explicit target declaration in a human chat message.');
 }
 
-export function humanConfirmedLogin(agent, origin) {
+export function humanConfirmedLogin(agent, origin, accountLabel = "default", requireLabel = false) {
   const latest = humanMessages(agent).at(-1) || '';
   const urls = declaredUrls(latest);
+  if (accountLabel && (accountLabel !== 'default' || requireLabel) &&
+      !latest.toLowerCase().split(/[^a-z0-9_.-]+/).includes(accountLabel.toLowerCase())) return false;
   return /\b(?:(?:login|log in|sign in|verification)\s+(?:is\s+)?(?:complete|completed|done|ready)|logged in|signed in|resume(?: testing)?)\b/i.test(latest) &&
     (!urls.length || urls.every(url => url.origin === origin)) &&
     !/\b(?:not|haven't|didn't|don't|unable|failed)\b/i.test(latest);
@@ -84,6 +106,8 @@ export function latestHumanTurn(agent) {
 }
 
 export function recovery(code, status, operation, actionId) {
+  if (code === 'target_authorization_required') return {state:'blocked',automatic_replay:false,
+    message:'This was a local target-declaration refusal, not a browser/service outage. Ask the human to name one exact HTTPS target to open. Do not diagnose or restart Chromium for this refusal.'};
   if (operation === 'login') return {state:'awaiting_login',next_operation:'status',
     message:'Keep the manual browser open. The human can finish login and say "Login complete"; use resume then. Do not poll with model requests.'};
   if (code === 'login_required') return {state: 'awaiting_login', next_operation: 'login',

@@ -11,6 +11,7 @@ from app.config import Settings
 from app.conversations.hybrid import owned_chat_url
 from app.deepseek import selectors
 from app.deepseek.challenges import check_controls
+from app.deepseek.network import navigate, retry_delay
 from app.deepseek.observer import ResponseObserver
 from app.errors import GatewayError, control_error
 
@@ -27,6 +28,8 @@ class DeepSeekUIAdapter:
         self._previous_signature: str | None = None
         self._signature_at = 0.0
         self._signature_url = ""
+        self._transfer_receipts = {}
+        self._continuity_receipts = {}
 
     async def message_action(self, scope: Locator, names: str) -> Locator | None:
         """Use accessible labels or the website's visible native hover tooltip."""
@@ -192,7 +195,7 @@ class DeepSeekUIAdapter:
 
     async def initialize(self) -> None:
         await self.observer.bind()
-        response = await self.page.goto(self.settings.deepseek_url, wait_until="domcontentloaded")
+        response = await navigate(self.page, self.settings, self.settings.deepseek_url)
         if response is not None:
             if response.status == 403:
                 raise control_error("upstream_access_denied")
@@ -218,11 +221,197 @@ class DeepSeekUIAdapter:
             self.settings.ui_message_max_bytes,
         )
 
+    async def incremental_input_limits(self):
+        """Try complete NEW evidence once; exact editor verification detects clipping."""
+        editor = await self.input()
+        native = await editor.get_attribute("maxlength")
+        native = int(native) if native and native.isdecimal() else 0
+        return (
+            min(self.settings.max_prompt_chars, max(1, native // 2))
+            if native
+            else self.settings.max_prompt_chars,
+            self.settings.context_budget_bytes,
+        )
+
+    async def conversation_receipt(self, expected=None):
+        from app.conversations.hybrid import digest
+
+        proof = await self.page.evaluate(
+            """expected => {
+              const proof=window.__gatewayCompletedTurn;
+              if(proof?.matches()) return expected ? {id:proof.id} : proof.snapshot();
+              return null;
+            }""",
+            expected,
+        )
+        if proof:
+            if expected:
+                return expected if proof["id"] == expected else None
+            self._continuity_receipts[proof["id"]] = {
+                "url": self.page.url,
+                "pair": digest([proof["prompt"], proof["text"]]),
+                "prefix": digest(proof["prompt"][:128]),
+                "chars": len(proof["prompt"]),
+                "answer": digest(proof["text"]),
+            }
+            while len(self._continuity_receipts) > 64:
+                del self._continuity_receipts[next(iter(self._continuity_receipts))]
+            return proof["id"]
+        saved = self._continuity_receipts.get(expected)
+        if not saved or saved["url"] != self.page.url:
+            return None
+        # Restoring another owned lane reloads its document. Verify the exact
+        # last public pair against local hashes instead of replaying its history.
+        pair = await self.page.evaluate(
+            r"""assistant => {
+              const visible=el=>!!el.getClientRects().length;
+              const answers=[...document.querySelectorAll(assistant)]
+                .filter(el=>!el.parentElement?.closest(assistant) && visible(el));
+              const users=[...document.querySelectorAll(
+                '[data-role="user"],[data-message-author-role="user"],.ds-user-message,.ds-message')]
+                .filter(el=>!el.matches(assistant) && !el.querySelector(assistant) && visible(el) &&
+                  !el.matches('.ds-think-content,[data-role="reasoning"]') &&
+                  !el.querySelector('.ds-think-content,[data-role="reasoning"]'));
+              const user=users.at(-1),answer=answers.at(-1);
+              if(!user || !answer || !(user.compareDocumentPosition(answer)&
+                Node.DOCUMENT_POSITION_FOLLOWING)) return null;
+              const source=user.cloneNode(true);
+              source.querySelectorAll('button,[role="button"],svg,textarea,.ds-tooltip,[role="tooltip"]')
+                .forEach(el=>el.remove());
+              const code=answer.querySelectorAll('pre code');
+              const pre=!code.length ? answer.querySelectorAll('pre') : [];
+              const raw=code.length===1 ? code[0].textContent :
+                pre.length===1 ? pre[0].textContent : null;
+              return [source.textContent.replace(/\s+/g,' ').trim(),
+                raw !== null && /^\s*[{[]/.test(raw) ? raw : answer.innerText];
+            }""",
+            self.settings.assistant_selector or selectors.ASSISTANT,
+        )
+        if not pair:
+            return None
+        exact = digest(pair) == saved["pair"]
+        folded = (
+            128 <= len(pair[0]) < saved["chars"]
+            and digest(pair[0][:128]) == saved["prefix"]
+            and digest(pair[1]) == saved["answer"]
+        )
+        return expected if exact or folded else None
+
+    def continuity_checkpoint(self, receipt):
+        """Export only locally observed public-content hashes, never chat text."""
+        proof = self._continuity_receipts.get(receipt)
+        if not proof or proof["url"] != self.page.url:
+            return None
+        return {key: proof[key] for key in ("pair", "prefix", "chars", "answer")}
+
+    async def verify_checkpoint(self, expected, pending=None):
+        """Verify restored public rows with bounded hashes before any new Send."""
+        self._restored_checkpoint = None
+        for attempt in range(6):
+            pairs = await self.page.evaluate(
+                r"""async assistant => {
+              const host=document.querySelector('.ds-virtual-list-visible-items');
+              for(let scroll=host?.parentElement;scroll;scroll=scroll.parentElement) {
+                if(/auto|scroll/.test(getComputedStyle(scroll).overflowY) &&
+                    scroll.scrollHeight>scroll.clientHeight+4) {
+                  scroll.scrollTop=scroll.scrollHeight;
+                  await new Promise(resolve=>setTimeout(resolve,100));
+                  break;
+                }
+              }
+              const visible=el=>!!el.getClientRects().length;
+              const answers=[...document.querySelectorAll(assistant)]
+                .filter(el=>!el.parentElement?.closest(assistant) && visible(el)).slice(-12);
+              const users=[...document.querySelectorAll(
+                '[data-role="user"],[data-message-author-role="user"],.ds-user-message,.ds-message')]
+                .filter(el=>!el.matches(assistant) && !el.querySelector(assistant) && visible(el) &&
+                  !el.matches('.ds-think-content,[data-role="reasoning"]') &&
+                  !el.querySelector('.ds-think-content,[data-role="reasoning"]')).slice(-24);
+              const hash=async value=>Array.from(new Uint8Array(await crypto.subtle.digest(
+                'SHA-256',new TextEncoder().encode(JSON.stringify(value)))))
+                .map(v=>v.toString(16).padStart(2,'0')).join('');
+              const result=[];
+              const latest=answers.at(-1), lastUser=users.at(-1);
+              if(!lastUser)return [];
+              const current=latest && (lastUser.compareDocumentPosition(latest)&
+                Node.DOCUMENT_POSITION_FOLLOWING) ? latest : null;
+              for(const answer of [current]) {
+                const user=lastUser;
+                const source=user.cloneNode(true);
+                source.querySelectorAll('button,[role="button"],svg,textarea,.ds-tooltip,[role="tooltip"]')
+                  .forEach(el=>el.remove());
+                const prompt=source.textContent.replace(/\s+/g,' ').trim();
+                const code=answer?.querySelectorAll('pre code') || [];
+                const pre=!code.length ? answer?.querySelectorAll('pre') || [] : [];
+                const raw=code.length===1 ? code[0].textContent :
+                  pre.length===1 ? pre[0].textContent : null;
+                const text=raw !== null && /^\s*[{[]/.test(raw) ? raw : answer?.innerText || '';
+                if(!prompt || prompt.length>2000000 || text.length>400000)continue;
+                const points=Array.from(prompt);
+                result.push({complete:!!text,user:await hash(prompt),pair:await hash([prompt,text]),
+                  prefix:await hash(points.slice(0,128).join('')),
+                  chars:points.length,answer:await hash(text)});
+              }
+              return result;
+            }""",
+                self.settings.assistant_selector or selectors.ASSISTANT,
+            )
+            if expected is None and pending is None and pairs and pairs[-1]["complete"]:
+                # Upgrade v1 checkpoints without dropping their owned association.
+                self._restored_checkpoint = {
+                    k: pairs[-1][k] for k in ("pair", "prefix", "chars", "answer")
+                }
+                return "legacy_visible"
+            pair = pairs[-1] if pairs else None
+            if pending is not None and pair and pair["user"] == pending["user"]:
+                self._restored_checkpoint = (
+                    {k: pair[k] for k in ("pair", "prefix", "chars", "answer")}
+                    if pair["complete"]
+                    else None
+                )
+                return "pending_completed" if pair["complete"] else "pending_observed"
+            if (
+                expected is not None
+                and pair
+                and (
+                    pair["pair"] == expected["pair"]
+                    or (
+                        128 <= pair["chars"] < expected["chars"]
+                        and pair["prefix"] == expected["prefix"]
+                        and pair["answer"] == expected["answer"]
+                    )
+                )
+            ):
+                self._restored_checkpoint = dict(expected)
+                return "matched"
+            if attempt < 5:
+                await asyncio.sleep(0.2)
+        return None
+
+    def restored_checkpoint(self):
+        value = getattr(self, "_restored_checkpoint", None)
+        return dict(value) if value else None
+
     async def transfer_receipt(self, prompt, receipt):
-        """Verify the exact last visible native user/assistant pair, no private API."""
+        """Verify a native ACK, retaining local proof across row collapse/remount."""
+        from app.conversations.hybrid import digest
+
         prompt = prompt.replace("\r\n", "\n").replace("\r", "\n")
-        result = await self.page.evaluate(
-            """([assistant, prompt, receipt]) => {
+        key = digest([prompt, receipt])
+        for attempt in range(3):
+            result = await self.page.evaluate(
+                r"""async ([assistant, prompt, receipt, cached, restore]) => {
+              if(restore) {
+                const host=document.querySelector('.ds-virtual-list-visible-items');
+                for(let scroll=host?.parentElement;scroll;scroll=scroll.parentElement) {
+                  if(/auto|scroll/.test(getComputedStyle(scroll).overflowY) &&
+                      scroll.scrollHeight>scroll.clientHeight+4) {
+                    scroll.scrollTop=scroll.scrollHeight;
+                    await new Promise(resolve=>setTimeout(resolve,60));
+                    break;
+                  }
+                }
+              }
               const clean = el => {
                 const copy=el.cloneNode(true);
                 copy.querySelectorAll('button,[role="button"],svg,textarea,.ds-tooltip,' +
@@ -237,16 +426,62 @@ class DeepSeekUIAdapter:
                 '[data-message-author-role="user"],[data-role="user"],.ds-user-message,.ds-message')]
                 .filter(el=>visible(el) && !el.matches(assistant) && !el.querySelector(assistant));
               const user=users.at(-1), answer=answers.at(-1);
-              return !!user && !!answer && clean(user)===prompt.trim() &&
-                clean(answer)===receipt &&
+              const ack=!!answer && clean(answer).replace(/\s+/g,' ').trim()===receipt;
+              const exact=!!user && !!answer && clean(user)===prompt.trim() &&
                 !!(user.compareDocumentPosition(answer)&Node.DOCUMENT_POSITION_FOLLOWING);
+              const observed=window.__gatewayObserver?.completedReceipt?.(prompt,receipt)===true;
+              return ack && (exact || cached || observed);
             }""",
-            [self.settings.assistant_selector or selectors.ASSISTANT, prompt, receipt],
-        )
-        return result is True
+                [
+                    self.settings.assistant_selector or selectors.ASSISTANT,
+                    prompt,
+                    receipt,
+                    self._transfer_receipts.get(key) == self.page.url,
+                    bool(attempt),
+                ],
+            )
+            if result is True:
+                self._transfer_receipts[key] = self.page.url
+                while len(self._transfer_receipts) > 64:
+                    del self._transfer_receipts[next(iter(self._transfer_receipts))]
+                return True
+            if attempt < 2:
+                await asyncio.sleep(0.1)
+        return False
 
     async def ensure_ready(self) -> None:
-        await check_controls(self.page, wait_ms=self.settings.page_ready_timeout_seconds * 1000)
+        for attempt in range(self.settings.network_recovery_attempts + 1):
+            try:
+                await check_controls(
+                    self.page, wait_ms=self.settings.page_ready_timeout_seconds * 1000
+                )
+                return
+            except GatewayError as exc:
+                if (
+                    exc.kind != "ui_not_ready"
+                    or attempt == self.settings.network_recovery_attempts
+                    or self.page.is_closed()
+                ):
+                    raise
+            # Check actual access controls before refreshing. An active manual
+            # generation or a login/challenge must never be navigated away from.
+            await check_controls(self.page)
+            await self.ensure_idle()
+            url = self.page.url
+            if urlsplit(url).netloc != "chat.deepseek.com":
+                raise GatewayError("ui_not_ready", "DeepSeek's page is not ready.")
+            await retry_delay(self.settings, attempt)
+            if self.page.url != url:
+                raise GatewayError("browser_context_changed", "The browser tab changed.", 409)
+            response = await navigate(self.page, self.settings, url, reload=True)
+            if response is not None and response.status in {401, 403, 429}:
+                raise control_error(
+                    {
+                        401: "authentication_required",
+                        403: "upstream_access_denied",
+                        429: "rate_limited",
+                    }[response.status]
+                )
 
     async def conversation_signature(self, *, previous: bool = False) -> str | None:
         """Hash public transcript DOM, excluding controls and transient tooltips.
@@ -321,8 +556,9 @@ class DeepSeekUIAdapter:
     async def restore_chat(self, url: str) -> bool:
         """Restore an owned chat without requiring a complete virtualized transcript.
 
-        Callers must send the full authoritative request when the signature is
-        unavailable or changed. Never move away from active manual generation.
+        Callers synchronize new messages using their delivery ledger; a missing
+        virtual-list signature does not justify bulk replay. Never move away
+        from active manual generation.
         """
         if not owned_chat_url(url):
             return False
@@ -335,14 +571,20 @@ class DeepSeekUIAdapter:
                 return False
         await self.ensure_idle()
         if self.page.url != url:
-            response = await self.page.goto(url, wait_until="domcontentloaded")
+            response = await navigate(self.page, self.settings, url)
             if response is not None and response.status >= 400:
+                if response.status in {401, 403, 429}:
+                    raise control_error(
+                        {
+                            401: "authentication_required",
+                            403: "upstream_access_denied",
+                            429: "rate_limited",
+                        }[response.status]
+                    )
                 if response.status in {404, 410}:
                     # A deleted native conversation can have no composer. Return
                     # to the ordinary home UI before the caller prepares a new one.
-                    await self.page.goto(
-                        "https://chat.deepseek.com/", wait_until="domcontentloaded"
-                    )
+                    await navigate(self.page, self.settings, "https://chat.deepseek.com/")
                     await self.ensure_ready()
                 return False
             try:
@@ -366,7 +608,7 @@ class DeepSeekUIAdapter:
         ):
             return False
         await self.ensure_idle()
-        response = await self.page.reload(wait_until="domcontentloaded")
+        response = await navigate(self.page, self.settings, url, reload=True)
         if response is not None and response.status >= 400:
             return False
         await self.ensure_ready()
@@ -485,7 +727,7 @@ class DeepSeekUIAdapter:
         editor = await self.input()
         ancestors = await editor.locator("xpath=ancestor::*").all()
         for scope in reversed(ancestors):
-            controls = scope.locator(selectors.SEND).filter(visible=True)
+            controls = scope.locator(selectors.SEND_IDLE).filter(visible=True)
             count = await controls.count()
             if count == 1:
                 return controls.first
@@ -495,10 +737,49 @@ class DeepSeekUIAdapter:
 
     async def send_prompt(self) -> None:
         send = self.button(self.settings.send_selector, selectors.SEND_NAME)
-        self.submission_stage = "send"
+        self.submission_stage = "send_pending"
+        expected_url = self.page.url
+        expected_input = await (await self.input()).evaluate(
+            "el => el.value ?? el.textContent ?? ''"
+        )
         if not self.settings.send_selector:
             if not await send.count():
                 send = await self.composer_send()
+        # Trial performs actionability checks without dispatching a click. Only
+        # this stage is retried. A timed-out real click may already have sent.
+        for attempt in range(self.settings.network_recovery_attempts + 1):
+            try:
+                await check_controls(self.page)
+                if send is not None and await send.count():
+                    await self.page.wait_for_function(
+                        "el => el.isConnected && !el.disabled && "
+                        "el.getAttribute('aria-disabled') !== 'true' && "
+                        "!el.classList.contains('ds-button--disabled')",
+                        arg=await send.element_handle(),
+                    )
+                    await send.click(trial=True)
+                else:
+                    await (await self.input()).wait_for(state="visible")
+                break
+            except PlaywrightTimeoutError:
+                if attempt == self.settings.network_recovery_attempts:
+                    raise GatewayError(
+                        "prompt_send_not_dispatched",
+                        "Send stayed unavailable after bounded retries; no click was dispatched.",
+                        503,
+                    ) from None
+                await retry_delay(self.settings, attempt)
+        if (
+            self.page.url != expected_url
+            or await (await self.input()).evaluate("el => el.value ?? el.textContent ?? ''")
+            != expected_input
+        ):
+            raise GatewayError(
+                "browser_context_changed", "The tab or prompt changed before Send.", 409
+            )
+        await check_controls(self.page)
+        await self.ensure_idle()
+        self.submission_stage = "send"
         try:
             if send is not None and await send.count():
                 await send.click()

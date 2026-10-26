@@ -18,13 +18,17 @@ export function apply(ctx, config) {
         await ctx.agentPresets.mount(agentCtx, 'standard');
       }});
     const {agent} = handle;
-    agent.followup(createUserMessage({content: [{type: 'text', text: config.task}], source: {kind: 'user'}}));
-    await agent.whenIdle();
+    // Custom drivers own the SDK's initiator boundary for their full foreground lifetime.
+    await ctx.agents.withInitiator(agent, async()=>{
+      agent.followup(createUserMessage({content: [{type: 'text', text: config.task}], source: {kind: 'user'}}));
+      await agent.whenIdle();
+    });
     await ctx.sessions.flush(agent.session);
     const events = agent.session.snapshotEvents(0, agent.session.seq);
     const end = events.filter(e => e.type === 'turn/end').at(-1);
     if (config.reportPath) writeFileSync(config.reportPath, JSON.stringify({
       completed: end?.data.reason.kind === 'completed',
+      recoveryNotices:events.filter(event=>event.type==='deepbridge/recovery').length,
       reasonKind: end?.data.reason.kind,
       failureCode: end?.data.reason.error?.code,
       handoffs: events.filter(e => e.type === 'compaction/end' && !e.data.error).length,

@@ -127,7 +127,7 @@ class ControlServer:
                     if command == "stop":
                         self.stop()
                     elif command == "wait":
-                        self.closed.wait(35)
+                        self.closed.wait(120)
                     elif command != "ping":
                         conn.sendall(b'{"error":"unknown_command"}\n')
                         continue

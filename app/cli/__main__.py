@@ -10,6 +10,7 @@ from playwright.async_api import Error, async_playwright
 
 from app.browser.launch import launch_options
 from app.cli.login import manual_login
+from app.cli.login_diagnostics import LoginDiagnostics
 from app.config import Settings
 from app.deepseek import selectors
 from app.errors import GatewayError
@@ -19,20 +20,32 @@ async def browser_command(
     command: str, settings: Settings | None = None, *, close_login_on_success: bool = False
 ) -> None:
     settings = settings or Settings()
-    settings.browser_profile_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+    settings.browser_profile_path.mkdir(mode=0o700, parents=True, exist_ok=True)
     async with async_playwright() as pw:
         context = await pw.chromium.launch_persistent_context(
-            str(settings.browser_profile_dir.resolve()),
+            str(settings.browser_profile_path.resolve()),
             headless=False,
             chromium_sandbox=True,
-            **launch_options(pw),
+            **launch_options(pw, settings.browser_channel),
         )
         try:
             page = context.pages[0] if context.pages else await context.new_page()
             if command == "login":
-                await manual_login(
-                    context, page, settings, close_when_verified=close_login_on_success
+                diagnostics = LoginDiagnostics(
+                    context,
+                    settings.browser_profile_path.parent
+                    / f"login-diagnostics-{settings.browser_channel}.json",
+                    settings.browser_channel,
                 )
+                diagnostics.start()
+                verified = False
+                try:
+                    await manual_login(
+                        context, page, settings, close_when_verified=close_login_on_success
+                    )
+                    verified = True
+                finally:
+                    diagnostics.finish(verified=verified)
             else:
                 await page.goto(settings.deepseek_url, wait_until="domcontentloaded")
                 info = await page.evaluate("""() => ({

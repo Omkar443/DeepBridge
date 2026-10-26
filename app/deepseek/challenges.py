@@ -33,20 +33,26 @@ async def check_controls(page: Page, *, wait_ms: float = 0, assistant: str = "")
         )
         await asyncio.sleep(0)  # Schedule the event listener, without a polling delay.
         try:
-            kind = await page.evaluate(
-                SCRIPT,
-                {
-                    "input": selectors.INPUT,
-                    "requireInput": bool(wait_ms),
-                    "assistant": assistant,
-                    "reset": bool(assistant),
-                    "waitMs": remaining * 1000,
-                    "challenge": selectors.CHALLENGE,
-                    "auth": selectors.AUTH,
-                    "alerts": selectors.ALERT,
-                    "patterns": CONTROL_PATTERNS,
-                },
-            )
+            try:
+                async with asyncio.timeout(max(1, remaining + 1)):
+                    kind = await page.evaluate(
+                        SCRIPT,
+                        {
+                            "input": selectors.INPUT,
+                            "requireInput": bool(wait_ms),
+                            "assistant": assistant,
+                            "reset": bool(assistant),
+                            "waitMs": remaining * 1000,
+                            "challenge": selectors.CHALLENGE,
+                            "auth": selectors.AUTH,
+                            "alerts": selectors.ALERT,
+                            "patterns": CONTROL_PATTERNS,
+                        },
+                    )
+            except TimeoutError:
+                raise GatewayError(
+                    "ui_not_ready", "The page did not answer the bounded readiness probe."
+                ) from None
             break
         except Error as exc:
             if (

@@ -1,4 +1,5 @@
 from pathlib import Path
+from typing import Literal
 
 from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -10,6 +11,7 @@ class Settings(BaseSettings):
     port: int = Field(8000, ge=1, le=65535)
     deepseek_url: str = "https://chat.deepseek.com/"
     browser_profile_dir: Path = Path(".data/browser-profile")
+    browser_channel: Literal["chromium", "chrome", "msedge"] = "chromium"
     target_browser_profile_dir: Path = Path(".data/target-browser-profiles")
     browser_headless: bool = True
     deepthink_enabled: bool = True
@@ -19,6 +21,9 @@ class Settings(BaseSettings):
     request_timeout_seconds: float = Field(900, gt=0)
     worker_acquire_timeout_seconds: float = Field(900, gt=0)
     page_ready_timeout_seconds: float = Field(20, gt=0)
+    network_recovery_attempts: int = Field(2, ge=0, le=4)
+    network_retry_delay_seconds: float = Field(2, ge=0, le=30)
+    network_response_grace_seconds: float = Field(120, ge=0, le=600)
     prompt_fill_timeout_seconds: float = Field(60, gt=0, le=300)
     ui_message_max_chars: int = Field(48000, ge=2048, le=900000)
     ui_message_max_bytes: int = Field(64000, ge=4096, le=2000000)
@@ -26,6 +31,8 @@ class Settings(BaseSettings):
     first_content_timeout_seconds: float = Field(120, gt=0)
     generation_timeout_seconds: float = Field(840, gt=0)
     generation_idle_timeout_seconds: float = Field(120, gt=0)
+    observer_reconcile_interval_seconds: float = Field(10, ge=0.02, le=60)
+    observer_reconcile_timeout_seconds: float = Field(2, gt=0, le=10)
     stream_heartbeat_seconds: float = Field(10, gt=0, le=60)
     harness_stream_final_content: bool = False
     harness_response_retries: int = Field(2, ge=0, le=2)
@@ -57,6 +64,7 @@ class Settings(BaseSettings):
     send_selector: str = ""
     stop_selector: str = ""
     finished_selector: str = ""
+
     conversation_cache_size: int = Field(1000, ge=1)
     hybrid_chat_enabled: bool = True
     hybrid_chat_reuse_until_failure: bool = True
@@ -73,6 +81,15 @@ class Settings(BaseSettings):
     max_http_requests: int = Field(64, ge=1, le=1024)
     request_body_timeout_seconds: float = Field(10, gt=0, le=120)
     min_disk_free_mib: int = Field(256, ge=1)
+
+    @property
+    def browser_profile_path(self) -> Path:
+        # Keep each browser's local login separate. Never migrate or open the
+        # user's ordinary Chrome/Edge profile, or silently reuse another channel.
+        base = self.browser_profile_dir
+        if self.browser_channel == "chromium":
+            return base
+        return base.with_name(base.name + "-" + self.browser_channel)
 
     @model_validator(mode="after")
     def validate_configuration(self) -> "Settings":

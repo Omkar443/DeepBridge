@@ -2,7 +2,23 @@
 
 import os
 import tempfile
+import time
 from pathlib import Path
+
+
+def replace_owned_temp(temporary: Path, destination: Path) -> None:
+    """Retry a transient Windows sharing lock on the same complete local write."""
+    deadline = time.monotonic() + 2
+    delay = 0.01
+    while True:
+        try:
+            temporary.replace(destination)
+            return
+        except PermissionError as exc:
+            if getattr(exc, "winerror", None) not in {5, 32, 33} or time.monotonic() >= deadline:
+                raise
+            time.sleep(min(delay, max(0, deadline - time.monotonic())))
+            delay = min(0.1, delay * 2)
 
 
 def write_text(path: Path, content: str, *, replace: bool = True) -> bool:
@@ -15,7 +31,7 @@ def write_text(path: Path, content: str, *, replace: bool = True) -> bool:
             handle.flush()
             os.fsync(handle.fileno())
         if replace:
-            temporary.replace(path)
+            replace_owned_temp(temporary, path)
         else:
             # Atomic exclusive creation prevents two starts from saving different keys.
             # NTFS, Linux and macOS filesystems support same-directory hard links.

@@ -21,6 +21,7 @@ from urllib.request import ProxyHandler, Request, build_opener
 
 from app.cli.control import ControlServer, ProjectLock, rpc
 from app.cli.files import write_text
+from app.protocol.timeouts import transport_timeout_ms
 
 ROOT = Path(__file__).resolve().parents[2]
 HTTP = build_opener(ProxyHandler({}))
@@ -38,8 +39,18 @@ def parser():
     result = argparse.ArgumentParser(
         prog="deepbridge",
         description="Start Windows DeepSeek automation and WSL Harness together.",
-        epilog="Run in your project folder. DeepThink is optional. Ctrl+C closes Harness; "
-        "the browser/API stay warm. --stop gracefully stops the managed stack.",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog="""Examples:
+  deepbridge --think                   Start/reuse Harness with DeepThink
+  deepbridge --login --think           Sign in manually in the Windows browser
+  deepbridge --import-firefox --think  Transfer saved Firefox login to Chromium
+  deepbridge --status                  Check gateway and Harness
+
+Firefox import automatically finds your Windows Firefox profile; no path needed.
+Sign in to DeepSeek in Firefox first. Import restarts the owned browser/API;
+Harness chats remain saved. DeepSeek may still request normal verification.
+Run in your project folder. Ctrl+C closes Harness; the browser/API stay warm.
+--stop gracefully stops the managed stack.""",
     )
     actions = result.add_mutually_exclusive_group()
     actions.add_argument(
@@ -64,6 +75,16 @@ def parser():
     result.add_argument(
         "--login", action="store_true", help="Verify Windows login, then start everything"
     )
+    result.add_argument(
+        "--import-firefox",
+        action="store_true",
+        help="Auto-detect saved Windows Firefox DeepSeek login, import it, then start Harness",
+    )
+    result.add_argument(
+        "--browser",
+        choices=["chromium", "chrome", "msedge"],
+        help="Installed browser with a dedicated profile; use --login to switch a running API",
+    )
     mode = result.add_mutually_exclusive_group()
     mode.add_argument(
         "--think", action="store_true", help="Enable live DeepThink for subsequent requests"
@@ -76,6 +97,12 @@ def parser():
     )
     result.add_argument(
         "--gateway-only", action="store_true", help="Start/reuse the API without Harness"
+    )
+    result.add_argument(
+        "--target-account", default="default", help="Separate target account/profile label"
+    )
+    result.add_argument(
+        "--target-role", help="Human-described target role; verify permissions with evidence"
     )
     result.add_argument(
         "--target", help="Open an HTTPS audit target in a separate visible browser for manual login"
@@ -91,6 +118,24 @@ def parser():
     )
     result.add_argument(
         "--target-write-method", action="append", choices=["POST", "PUT", "PATCH", "DELETE"]
+    )
+    result.add_argument(
+        "--target-application-access",
+        action="store_true",
+        help="Authorize normal app/API actions for this test target without per-action approval",
+    )
+    result.add_argument(
+        "--target-default-access",
+        choices=["application", "scoped"],
+        help="Saved application-access preference for future declared targets",
+    )
+    result.add_argument(
+        "--target-asset-origin", action="append", help="Additional trusted CDN origin; repeat"
+    )
+    result.add_argument(
+        "--target-application-origin",
+        action="append",
+        help="Additional trusted app/API origin; repeat",
     )
     result.add_argument(
         "--project", type=Path, help="Harness workspace (default: current directory)"
@@ -206,8 +251,12 @@ def windows_helper(args, action, payload=None):
     if action == "ensure":
         if args.login:
             command.append("--login")
+        if args.import_firefox:
+            command.append("--import-firefox")
         if args.think:
             command.append("--think")
+        if args.browser:
+            command.extend(["--browser", args.browser])
     result = subprocess.run(
         command,
         input=json.dumps(payload) if payload is not None else None,
@@ -251,11 +300,18 @@ def ensure_relay(args, api_port):
 
 def ensure_gateway(args):
     code, health = http_json(args.relay_port, "/health")
+    if args.browser and not (args.login or args.import_firefox) and code == 200:
+        preference_status, preferences = http_json(args.relay_port, "/internal/preferences")
+        if preference_status != 200 or preferences.get("browser_channel") != args.browser:
+            raise RuntimeError(
+                "Switching the running DeepSeek browser requires normal login. "
+                f"Run deepbridge --browser {args.browser} --login --think."
+            )
     if args.target and not args.think and not args.fast and code == 200:
         preference_status, preferences = http_json(args.relay_port, "/internal/preferences")
         if preference_status == 200:
             args.think = bool(preferences.get("deepthink_enabled", False))
-    if args.login or code != 200 or not health.get("alive"):
+    if args.login or args.import_firefox or code != 200 or not health.get("alive"):
         print("DeepBridge: starting the Windows browser gateway…", flush=True)
         result = windows_helper(args, "ensure")
         port = urlsplit(result.get("api_url", f"http://127.0.0.1:{args.api_port}")).port
@@ -395,7 +451,7 @@ def full_history_presets(
         )
     destination = directory / "presets"
     dependencies = package / "node_modules"
-    for name in ("project-memory", "website-search", "target-browser"):
+    for name in ("project-memory", "website-search", "target-browser", "recovery-ui"):
         module = directory / name
         shutil.copytree(ROOT / "harness" / name, module, dirs_exist_ok=True)
         if sys.platform != "win32" and dependencies.is_dir():
@@ -408,7 +464,8 @@ def full_history_presets(
     memory_config = {
         "archiveRoot": str((archive_root or project_archive_root()).resolve()),
         "gateway": f"http://127.0.0.1:{gateway_port}",
-        "requestTimeoutMs": max(240000, int((request_timeout_seconds + 30) * 1000)),
+        "requestTimeoutMs": transport_timeout_ms(request_timeout_seconds),
+        "idleTimeoutMs": transport_timeout_ms(request_timeout_seconds),
     }
     for preset in source.iterdir():
         composition = preset / "agent.cordis.yml"
@@ -445,7 +502,13 @@ def full_history_presets(
             r"\1- id: tool-result-pruner\n\1  disabled: true",
             text,
         )
-        text = re.sub(r"(?m)^(\s*)searchTimeoutMs: 60000$", r"\1searchTimeoutMs: 930000", text)
+        text = re.sub(
+            r"(?m)^(\s*)searchTimeoutMs: 60000$",
+            lambda match: (
+                match[1] + f"searchTimeoutMs: {transport_timeout_ms(request_timeout_seconds)}"
+            ),
+            text,
+        )
         target = destination / preset.name
         shutil.copytree(preset, target, dirs_exist_ok=True)
         write_text(target / "agent.cordis.yml", text)
@@ -532,7 +595,14 @@ def harness_overlay(path, args, timeout, presets=None):
                         {
                             "id": "deepbridge-website-search",
                             "name": str((presets.parent / "website-search/index.mjs").resolve()),
-                            "config": {"gateway": f"http://127.0.0.1:{args.relay_port}"},
+                            "config": {
+                                "gateway": f"http://127.0.0.1:{args.relay_port}",
+                                "requestTimeoutMs": transport_timeout_ms(timeout),
+                            },
+                        },
+                        {
+                            "id": "deepbridge-recovery-ui",
+                            "name": str((presets.parent / "recovery-ui/index.mjs").resolve()),
                         },
                         {
                             "id": "deepbridge-target-browser",
@@ -732,9 +802,22 @@ def stop(args, directory):
 def main(argv=None):
     args = parser().parse_args(argv)
     try:
+        if args.login and args.import_firefox:
+            raise RuntimeError("Use either --login or --import-firefox.")
+        if args.import_firefox and not args.browser:
+            args.browser = "chromium"
         require_wsl()
         if not args.target and any(
-            (args.target_read_path, args.target_write_path, args.target_write_method)
+            (
+                args.target_read_path,
+                args.target_write_path,
+                args.target_write_method,
+                args.target_application_access,
+                args.target_asset_origin,
+                args.target_application_origin,
+                args.target_account != "default",
+                args.target_role is not None,
+            )
         ):
             raise RuntimeError("Target scope flags require --target URL.")
         for value in (args.port, args.api_port, args.relay_port):
@@ -777,6 +860,15 @@ def main(argv=None):
             entry = harness_runtime(node)
         with ProjectLock(directory / "startup.lock"):
             ensure_gateway(args)
+            if args.target_default_access:
+                status, _ = http_json(
+                    args.relay_port,
+                    "/internal/target-browser/application-defaults",
+                    body={"application_access": args.target_default_access == "application"},
+                    timeout=20,
+                )
+                if status != 200:
+                    raise RuntimeError("Target application default could not be saved.")
             if args.close_target:
                 status, _ = http_json(
                     args.relay_port,
@@ -793,6 +885,8 @@ def main(argv=None):
                     "/internal/target-browser/register",
                     body={
                         "url": args.target,
+                        "account_label": args.target_account,
+                        "role_label": args.target_role,
                         "read_paths": args.target_read_path or ["/"],
                         "write_paths": args.target_write_path or [],
                         "write_methods": args.target_write_method or [],
@@ -803,6 +897,36 @@ def main(argv=None):
                     raise RuntimeError(
                         "Target browser could not open; check the HTTPS URL and gateway status."
                     )
+                if (
+                    args.target_application_access
+                    or args.target_asset_origin
+                    or args.target_application_origin
+                ):
+                    status, policy = http_json(
+                        args.relay_port,
+                        "/internal/target-browser/application-policy",
+                        body={
+                            "session_id": opened["session_id"],
+                            "application_access": args.target_application_access
+                            or opened.get("application_access", False),
+                            "asset_origins": sorted(
+                                set(
+                                    opened.get("asset_origins", [])
+                                    + (args.target_asset_origin or [])
+                                )
+                            ),
+                            "application_origins": sorted(
+                                set(
+                                    opened.get("application_origins", [])
+                                    + (args.target_application_origin or [])
+                                )
+                            ),
+                        },
+                        timeout=20,
+                    )
+                    if status != 200:
+                        raise RuntimeError("Target application policy could not be saved.")
+                    opened = policy
                 print(
                     "DeepBridge: target browser opened for manual login · "
                     + opened["origin"]

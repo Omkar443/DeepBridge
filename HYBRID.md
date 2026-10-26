@@ -8,7 +8,8 @@ transcript is verified, this asks for a corrected envelope in the
 same chat, explicitly stating that no tools from the rejected response ran.
 It preserves the original deadline and counts both generations against the
 browser accounting. Cancellation and uncertain submission never trigger this repair.
-A second completed invalid response permits full reconstruction in a new chat.
+Both permitted corrections remain in the same chat in the default sticky mode.
+Exhausted corrections report the failure without replacing that chat.
 Legacy budget rotation remains available as an explicit opt-out from sticky reuse.
 Both compact and native function envelopes retain full name, schema and tool-choice
 validation; known ID/type metadata does not become executable arguments.
@@ -19,13 +20,52 @@ large checkpoint with an almost identical one no longer forces a handoff. The
 hard admission limit still applies, and mandatory handoffs preserve original
 evidence in the archive. Working-context handoffs keep the same native browser chat.
 
-A transcript mismatch gets brief settling checks before invalidating reuse.
-When the website's virtual list omits a row and exposes an incomplete role
-sequence, the gateway reloads that same chat URL once and verifies the original
-history again. A persistent mismatch or unverifiable transcript requires sending
-the complete authoritative current request into the same native chat. The reload
-is a normal UI navigation, not a new chat or a
-request replay.
+Sticky reuse verifies the last locally completed native user/answer pair and an
+exact API history prefix, or an unambiguous retained last-answer anchor after
+working-context compaction. Missing older virtual rows do not trigger a bulk
+history replay. Exact new messages, tool results and authoritative updates are
+sent once; changed function contracts are supplied when needed. If the owned
+completion receipt or latest API anchor cannot be verified, the confirmed delivery
+ledger identifies unseen input without resending known messages. An interrupted
+response adds a short notice, not the complete history. Only a genuinely unavailable
+or exhausted chat needs a replacement seed. Full-context rebasing into a working
+chat is not a timeout/resume recovery path.
+
+Production stores a private `<browser-profile-name>-continuity.json` beside each
+managed browser profile. It contains only message hashes, function-contract hashes,
+tool-call bindings, counters, owned chat locators and public-conversation fingerprints.
+It does not contain source
+text, answers, reasoning, cookies or login tokens. Writes are atomic and bounded;
+a write failure retains in-memory knowledge, refuses a new Send, and is exposed
+through `/internal/stats` as unavailable durable checkpoints. Loaded checkpoints are marked
+interrupted and restore the same chat before delivering new information. On restart,
+the gateway verifies the restored URL and matches saved hashes against the visible
+latest native user/answer pair before allowing Send. An older matching pair
+below an untracked manual exchange cannot satisfy restoration. A persisted pending
+dispatch hash can reconcile a late owned response without repeating its input. Collapsed long user messages can be
+verified by their saved prefix and exact answer hash. If verification fails, the
+checkpoint is retained and no new prompt, history replay or replacement chat is
+created. Login, verification and account restrictions still require normal resolution.
+
+Version-1 checkpoints migrate automatically without losing their chat associations.
+They have no native fingerprints, so their first restoration verifies the owned URL
+and visible conversation rows; subsequent successful turns save version-2 fingerprints.
+The normal browser login and its profile remain local and separate from these hashes.
+A cold
+upgrade from a version without checkpoints cannot reconstruct its old in-memory
+association automatically; later checkpoints cover subsequent restarts.
+
+The opt-in real-provider restart check is:
+
+```powershell
+python scripts/check_restart_continuity.py --live --restart-owned --cycles 2
+```
+
+It uses one synthetic memory-test chat, checks the exact remembered marker across
+two gateway restarts, and verifies the same chat locator, fingerprint and incremental
+delivery. It waits for active work to finish and refuses to restart while target
+browsers are open. Normal website verification is never bypassed or automatically
+replayed. The metadata-only result is `.data/restart-continuity-live.json`.
 
 The public virtual-list scanner now stitches exact ordered overlaps between
 mounted windows rather than treating layout coordinates as message IDs. Native
@@ -42,12 +82,11 @@ flowchart TD
     M --> T[Session-aware loopback SSE transport]
     T --> G[Authenticated Windows gateway via WSL relay]
     G --> L{Owned native chat available?}
-    L -->|yes| V{History, contract, epoch and browser match?}
+    L -->|yes| V{Confirmed delivery ledger available?}
     L -->|no| N[New chat with full authoritative request]
     V -->|yes| D[Send only new messages and tool-result ID bindings]
-    V -->|no| F[Same chat with full authoritative current request]
+    V -->|no| E[Preserve chat and transfer receipts; do not replay history]
     D --> P{Selected prompt exceeds per-message limit?}
-    F --> P
     N --> P
     P -->|yes| B[Save exact source, deliver ordered parts and verify each ACK]
     B --> X[Activate task after complete transfer]
@@ -55,7 +94,7 @@ flowchart TD
     X --> W
     W --> R[Actual thinking stream and validated answer or tool calls]
     R --> H
-    S[Harness Search tool] --> Q[Separate browser chat with Search enabled]
+    S[Harness Search tool] --> Q[Reusable search chat for its project and session]
     Q --> C[Observable native source citations]
     C --> H
 ```
@@ -65,12 +104,18 @@ flowchart TD
 ### Oversized individual messages
 
 The per-message browser budget is separate from total working-context admission.
-Harness prompts exceeding `UI_MESSAGE_MAX_CHARS` (48,000 by default) or
+Initial/replacement-chat seeds exceeding `UI_MESSAGE_MAX_CHARS` (48,000 by default) or
 `UI_MESSAGE_MAX_BYTES` (64,000 UTF-8 bytes) are transferred as ordered parts.
 An observable native `maxlength` can reduce the limit; detected strict-prefix
 clipping before Send can also reduce it, with at most two bounded adaptations.
 No clipped prompt is knowingly submitted. These limits do not expand the native
 conversation's total context capacity or bypass service/account controls.
+
+Verified incremental messages contain only new information and first use the
+native editor's declared limit, bounded by the total admission budget. Their
+complete value is verified before Send. A proven clipping limit can still split
+that NEW message safely; this never justifies repeating the old dossier. Large
+new tool results are not silently summarized or discarded to avoid transfer parts.
 
 Before delivery, the gateway saves the exact authoritative serialized prompt as
 `.data/context-transfers/<transfer-id>.md`. This includes current messages, their
@@ -90,7 +135,11 @@ can execute them. ACKs verify observed delivery, not comprehension or perfect re
 
 Private atomic receipts persist confirmed progress. An interrupted transfer can
 resume in the same owned native chat after verifying the exact last user/ACK pair
-and, when available, its transcript signature. An ACK observed in the browser after
+or retained local proof of that completed submission plus the matching last native
+ACK. This tolerates native source-message collapse while retaining the exact chat,
+transfer, sequence and hash checks. A restart loses the in-memory proof, so a
+resumption then needs the exact native pair. When available, the saved full
+transcript signature is also checked. An ACK observed in the browser after
 a lost completion signal can reconcile the pending receipt without repeating that
 part. Unproven delivery is never blindly treated as accepted or unsent.
 
@@ -101,13 +150,17 @@ automatic reconstruction/replay is blocked. Authentication, verification and rat
 controls continue through their existing normal handling. Every part uses the
 shared account pacing and the original overall request deadline.
 
-No new command is needed: `deepbridge --think` uses this path for fresh chats,
-same-chat rebases and exhausted-chat recovery whenever the selected prompt exceeds
-the per-message limit. Subsequent small verified continuations remain incremental.
+No new command is needed: `deepbridge --think` stages large fresh/replacement chat
+seeds automatically. Working chats receive only verified new messages. Native
+input clipping can trigger bounded splitting of a new message when necessary.
 The opt-in synthetic live check is:
 
 ```powershell
 .venv\Scripts\python.exe scripts/check_context_transfer.py --live
+# Incompatible API handoff: seed a replacement, then incremental continuation:
+.venv\Scripts\python.exe scripts/check_context_transfer.py --live --rebase --supporting-repeats 1200
+# Initial seed, a large NEW update in one checked message, then small continuation:
+.venv\Scripts\python.exe scripts/check_context_transfer.py --live --large-update
 ```
 
 It checks random facts distributed across multiple parts and then an incremental
@@ -129,12 +182,14 @@ retain the existing stateless path. The legacy `conversation_id` extension is
 separate and cannot be combined with hybrid headers.
 
 Incremental reuse requires a strict, longer prefix match against hashes of the last request
-plus the exact validated assistant answer. Message roles, content, names, tool
+plus the exact validated assistant answer, or one unambiguous retained last-answer
+anchor after API context compaction. Only novel prefix updates and subsequent
+messages are carried across that compaction. Message roles, content, names, tool
 calls, arguments and assigned tool-call IDs participate. Replayed thinking does
 not participate because the existing browser serializer does not insert it into
-the prompt; actual thinking remains a separate live output channel. Tools, tool
-choice, model, output budget, other supported request settings and selected
-DeepThink mode must also match.
+the prompt; actual thinking remains a separate live output channel. Supported
+request settings and DeepThink mode changes are applied normally; changed tool contracts are supplied
+with the delta instead of repeating the old source.
 
 On a verified incremental turn, the browser receives new messages only. A compact ID-to-function mapping
 binds new tool results to the preceding website answer; the API assigns these
@@ -145,34 +200,35 @@ checked against the ordinary input limit before any browser submission.
 ## Browser state and isolation
 
 A bounded, disposable cache retains message/contract hashes, public chat URL,
-public transcript signature, counters and preceding tool ID bindings. It does not
+public transcript signature/completion receipt, counters and preceding tool ID bindings. It does not
 store raw source evidence, answer text, cookies or credentials. The independent
 durable project archive continues to preserve original events and evidence.
 
-The signature hashes public native message text, excluding buttons, SVGs,
+The legacy full signature hashes public native message text, excluding buttons, SVGs,
 tooltips and editable controls. Unknown layouts disable incremental reuse. Before
 reuse the gateway checks normal readiness and either verifies the current chat
 or opens its stored HTTPS chat URL through ordinary navigation. Only the exact
 official hostname, with no URL query/fragment or credentials, is accepted.
 An already-running generation is not interrupted to restore a cache entry.
 
-The signature is checked again after prompt fill and account pacing, immediately
-before Send. A change at that point resets the observer and fills the full
-request in the same native chat, before any submission occurred. Changes to
-older messages during generation prevent committing a reusable baseline. An
-optional cache-capture failure does not discard a completed validated answer.
+The completion receipt is checked again after prompt fill and account pacing,
+immediately before Send. A changed receipt preserves the locator and delivery
+ledger and refuses uncertain submission; it cannot authorize bulk history replay. Its local hashes can verify the last public
+pair after an ordinary document reload. The explicit non-sticky legacy policy
+continues to verify full public transcript signatures. Optional cache-capture
+failure does not discard a completed validated answer.
 
 Transcript signatures pair semantic user messages with explicit assistant answer
 bodies. They do not assume that both roles have the website's generic message
 wrapper. Old thinking panels and toolbar rerenders are excluded from the final
 answer signature. This prevents layout changes from falsely invalidating reuse;
-edits to actual prompts/answers still cause a full authoritative rebase in that chat.
+edits affecting the verified completion require explicit continuity reconciliation.
 
 The native transcript is virtualized: older rows disappear from the DOM as the
 viewport moves. Verification now scrolls that normal public list in overlapping
 steps, collects complete semantic message text, and restores the original scroll
 position. It does not read website application state or private endpoints.
-Unknown layouts, incomplete rows, changing content, or a bounded scan failure
+In the non-sticky mode, unknown layouts, incomplete rows, changing content, or a bounded scan failure
 disable incremental reuse. The full-transcript and prior-prefix hashes come from the same
 snapshot; only hashes remain cached. Off-screen edits are checked too. A scan
 has a seven-second internal bound; successful capture is allowed up to ten
@@ -186,21 +242,22 @@ user message and reads only assistant/thinking panels after that anchor. Older
 panels being unmounted or remounted cannot make a new response disappear or make
 an old answer appear as the response to the new request.
 
-Search never shares the audit conversation: it submits to a separate fresh chat
-with Search enabled and returns actual native citations. An audit conversation
-can be restored afterward. This uses the existing leased browser worker pool;
-it does not create an unbounded pool of tabs. Same-lane requests are serialized.
-Independent lanes remain isolated while sharing bounded admission and account
-pacing. Cache eviction may cause reconstruction, never evidence deletion.
+Search uses a separately namespaced reusable chat for each owning Harness project
+and session. Reuse appends the current query, restores the same owned locator after
+restart, and captures citations only from that response. Ownerless requests stay
+stateless. The working chat can be restored afterward. Both use the existing
+bounded worker pool, admission, pacing and request deadline; no extra unbounded
+tab pool is created. Same-lane requests serialize. Active-cache eviction does not
+delete durable chat associations or justify a full history transfer.
 
 ## Rotation and recovery
 
 `HYBRID_CHAT_REUSE_UNTIL_FAILURE=true` is the default. Keep the native chat across
-committed Harness handoffs, history edits, instruction/function-contract changes,
-mode changes, idle gaps and accumulated byte/character/turn estimates. An exact
-verified prefix sends only new messages; otherwise send the complete authoritative
-current request in the same native chat. That request supersedes older contracts
-and archived messages; historical tool calls are never promoted to pending work.
+committed Harness handoffs with a retained answer anchor, verified instruction/function-contract
+updates, mode changes, idle gaps and accumulated byte/character/turn estimates.
+An exact prefix or unambiguous retained answer sends only new messages and novel
+updates. Unverifiable native/API continuity preserves its locator and confirmed
+delivery ledger without automatic replay. Historical calls never become pending work.
 
 A missing/deleted native chat or explicit native conversation-length rejection
 permits replacement. An output-free length rejection gets at most one full-context
@@ -216,24 +273,31 @@ additional data. See [PROJECT_MEMORY.md](PROJECT_MEMORY.md) for selection budget
 Each request still has a 900,000-character / 900,000-UTF-8-byte admission limit.
 Accumulated native chat counts are diagnostic in the default mode, not rotation
 triggers. Response and deadline limits still apply. The bounded in-memory cache
-holds 64 lanes; eviction or a gateway restart loses the locator and reconstructs
-from the next complete request. No claim is made about DeepSeek's hidden tokenizer
+holds 64 active lanes by default. Private backing checkpoints retain up to 4,096
+associations within 8 MiB, independently of that LRU. Evicted records reload lazily;
+restart validates their latest owned tail before new input. At capacity or on a
+write failure, new Send is refused explicitly instead of deleting other mappings.
+Corrupt entries are quarantined and salvaged independently; damaged keys remain
+marked and cannot silently create new chats. No claim is made about DeepSeek's hidden tokenizer
 or how much earlier context its service retains. Set reuse-until-failure to false
 to restore the configurable accumulated-character/byte and idle/turn rotation policy.
 
-The transcript cache entry is invalidated before generation. Cancellation, uncertainty,
-parsing errors, partial responses and failed requests cannot leave stale history
-eligible for incremental reuse. The default mode retains only an owned chat locator
-after failure so a later user request can rebase in that chat. It does not replay
-the failed request automatically. One known-completed invalid buffered tool answer may use the
-existing bounded regeneration policy, but its fresh-chat retry always receives
-the FULL request. Executed tools are never replayed by browser recovery.
+Before generation, the active success receipt is invalidated and pending dispatch
+hashes are saved durably. The confirmed delivery ledger remains available after
+cancellation, partial output or validation failure. A fragment ACK confirms only
+that fragment, never the complete incoming API history. A late owned completion
+can reconcile its pending hash; an unrelated manual turn cannot. Bounded format
+corrections use the same chat. Uncertain task activation and already executed
+tools are never replayed automatically.
 
 Confirmed output-free native frequency rejection retains the 15/30-second,
 two-resend policy, using normal Retry or unchanged Edit→Send. Previous successful
 answers/thinking in a reused chat are excluded from rejection checks. Output that
 started after the rejected prompt prevents resend. Persistent throttling returns
-429 and Retry-After. Login and human checks still need normal manual resolution.
+429 and Retry-After. Pacing state survives restart in private bounded JSON.
+Elapsed time is conservative across wall-clock movement; restarting cannot shorten
+a known cooldown or recovery spacing. An unavailable pacing write refuses Send.
+Login and human checks still need normal manual resolution.
 
 ## Transport and observability
 

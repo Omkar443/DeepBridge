@@ -1,6 +1,7 @@
 // Session-aware transport for our owned loopback gateway only. No SDK patches,
 // global fetch replacement, hidden website API, or implicit model-call retry.
 import {createHash} from 'node:crypto';
+import {recoveryNotice} from '../recovery-ui/notices.mjs';
 import {wireRequest} from './store.mjs';
 
 export function sessionIdentity(project, session) {
@@ -14,6 +15,15 @@ export function failureCode(status, kind) {
   if (status === 504 || /timeout/.test(kind || '')) return 'TIMEOUT';
   if (kind === 'browser_context_changed') return 'TRANSPORT';
   return status >= 500 ? 'TRANSPORT' : 'INVALID_REQUEST';
+}
+
+export function deadlineOptions(config = {}, budget = {}) {
+  const requestTimeoutMs = Math.max(config.requestTimeoutMs ?? 1530000,
+    budget.transport_timeout_ms ?? 0);
+  // Buffered final output and gateway recovery can consume the whole turn.
+  // Keep one absolute upper bound; heartbeat comments do not extend it.
+  return {requestTimeoutMs,
+    idleTimeoutMs: Math.max(config.idleTimeoutMs ?? requestTimeoutMs, requestTimeoutMs)};
 }
 
 export async function* sseData(body) {
@@ -46,7 +56,7 @@ export async function* sseData(body) {
 }
 
 export async function* gatewayStream(options, {gateway, session, epoch,
-    requestTimeoutMs = 1530000, idleTimeoutMs = 180000}, fetchImpl = fetch) {
+    requestTimeoutMs = 1530000, idleTimeoutMs = requestTimeoutMs, onRecovery}, fetchImpl = fetch) {
   const controller = new AbortController();
   const signal = AbortSignal.any([options.signal ?? new AbortController().signal,
     controller.signal, AbortSignal.timeout(requestTimeoutMs)]);
@@ -78,6 +88,8 @@ export async function* gatewayStream(options, {gateway, session, epoch,
     });
     if (!response.ok) {
       const data = await response.json().catch(() => ({}));
+      const reason = {authentication_required:'waiting_login',service_challenge:'waiting_verification'}[data.error?.code];
+      if (reason) {try {onRecovery?.({reason,attempt:1});} catch {}}
       const wait = response.headers.get('Retry-After');
       const cooldown = /^\d+$/.test(wait || '') ? ` Wait at least ${wait} seconds.` : '';
       yield {type: 'finish', reason: {kind: 'error', failure: {
@@ -92,10 +104,18 @@ export async function* gatewayStream(options, {gateway, session, epoch,
     // Heartbeat comments demonstrate transport liveness but cannot keep a
     // stalled model turn alive forever. Only validated data resets idle time.
     for await (const data of sseData(response.body)) {
-      touch();
       if (data === '[DONE]') { doneSeen = true; break; }
       const packet = JSON.parse(data);
+      if (packet.object === 'seekbridge.recovery') {
+        const notice=recoveryNotice(packet);
+        if (!notice) throw new Error('Invalid recovery notice');
+        try {onRecovery?.(notice);} catch {} // UI observers cannot fail a valid stream.
+        continue;
+      }
+      touch();
       if (packet.error) {
+        const reason = {authentication_required:'waiting_login',service_challenge:'waiting_verification'}[packet.error.code];
+        if (reason) {try {onRecovery?.({reason,attempt:1});} catch {}}
         yield {type: 'finish', reason: {kind: 'error', failure: {
           code: failureCode(502, packet.error.code), message: packet.error.message || 'DeepBridge stream failed.',
         }}};

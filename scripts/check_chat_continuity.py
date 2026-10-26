@@ -105,7 +105,9 @@ def main():
             print(json.dumps({"turn": turn + 1, **turns[-1]}), flush=True)
         assert turns[0]["hybrid_mode"] == "fresh"
         assert all(turn["hybrid_mode"] in {"reuse", "rebase"} for turn in turns[1:])
-        assert turns[2]["hybrid_mode"] == "rebase"
+        # A handoff with a verified retained answer can send only its delta.
+        # Both incremental reuse and a full in-chat rebase preserve continuity.
+        assert turns[2]["hybrid_mode"] in {"reuse", "rebase"}
         assert turns[2]["hybrid_initial_reason"] == "rebase_handoff"
         report = {
             "passed": True,

@@ -1,4 +1,5 @@
 import asyncio
+import sys
 
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
@@ -6,6 +7,7 @@ from pydantic import BaseModel, ConfigDict, StrictBool
 
 from app.protocol.prompt import serialized_prompt
 from app.protocol.schemas import ChatRequest
+from app.protocol.timeouts import transport_timeout_ms
 from app.storage import storage_status
 
 router = APIRouter()
@@ -19,7 +21,19 @@ async def context_budget(body: ChatRequest, request: Request):
     size = len(prompt)
     byte_size = len(prompt.encode("utf-8"))
     byte_limit = request.app.state.settings.context_budget_bytes
+    manager = request.app.state.manager
+    recovery = {
+        "authentication_required": "waiting_login",
+        "service_challenge": "waiting_verification",
+        "rate_limited": "account_cooldown",
+        "concurrency_limited": "account_cooldown",
+    }.get(manager.error)
+    if recovery is None and not manager.alive:
+        recovery = "waiting_transport"
+    if recovery is None and request.app.state.service.throttle.snapshot()["wait_seconds"] > 0:
+        recovery = "account_cooldown"
     return {
+        "recovery_reason": recovery,
         "serialized_chars": size,
         "limit_chars": limit,
         "handoff_chars": max(1, int(limit * request.app.state.settings.context_handoff_fraction)),
@@ -27,6 +41,9 @@ async def context_budget(body: ChatRequest, request: Request):
         "serialized_bytes": byte_size,
         "limit_bytes": byte_limit,
         "fits": size <= limit and byte_size <= byte_limit,
+        "transport_timeout_ms": transport_timeout_ms(
+            request.app.state.settings.request_timeout_seconds
+        ),
         "message_limit_chars": request.app.state.settings.ui_message_max_chars,
         "message_limit_bytes": request.app.state.settings.ui_message_max_bytes,
         "multipart_required": (
@@ -67,6 +84,7 @@ async def preferences(request: Request):
     settings = request.app.state.settings
     return {
         "deepthink_enabled": settings.deepthink_enabled,
+        "browser_channel": settings.browser_channel,
         "request_timeout_seconds": settings.request_timeout_seconds,
     }
 
@@ -98,6 +116,7 @@ async def ready(request: Request):
     return JSONResponse(
         {
             "ready": result,
+            "browser_channel": request.app.state.settings.browser_channel,
             "available_workers": available,
             "error": manager.error if storage["storage_ready"] else "insufficient_storage",
             **storage,
@@ -120,6 +139,14 @@ async def stats(request: Request):
         "worker_utilization": scheduler.active / request.app.state.settings.browser_workers,
         "requests": request.app.state.metrics.snapshot(),
         "pacing": request.app.state.service.throttle.snapshot(),
+        "runtime_logging": {"dropped_bytes": getattr(sys.stdout, "dropped_bytes", 0)},
+        "network_recovery": {
+            "navigation_retries": request.app.state.settings.network_recovery_attempts,
+            "retry_delay_seconds": request.app.state.settings.network_retry_delay_seconds,
+            "response_grace_seconds": request.app.state.settings.network_response_grace_seconds,
+            "uncertain_send_policy": "observe_without_replay",
+            "bounded_by_request_deadline": True,
+        },
         "context_delivery": {
             "message_limit_chars": request.app.state.settings.ui_message_max_chars,
             "message_limit_bytes": request.app.state.settings.ui_message_max_bytes,
@@ -128,7 +155,18 @@ async def stats(request: Request):
         "hybrid": {
             "enabled": request.app.state.settings.hybrid_chat_enabled,
             "reuse_until_failure": request.app.state.settings.hybrid_chat_reuse_until_failure,
+            "response_repair_policy": (
+                "same_chat_bounded"
+                if request.app.state.settings.hybrid_chat_reuse_until_failure
+                else "legacy_fallback"
+            ),
             "cached_sessions": len(request.app.state.service.hybrid.data),
+            "continuation_policy": "delivered_message_delta",
+            "durable_checkpoints": bool(
+                request.app.state.service.hybrid.checkpoint_path
+                and not request.app.state.service.hybrid.checkpoint_error
+            ),
+            "restart_verification": "public_conversation_fingerprint",
             "max_chars": request.app.state.settings.hybrid_chat_max_chars,
             "max_bytes": request.app.state.settings.context_budget_bytes,
             "max_turns": request.app.state.settings.hybrid_chat_max_turns,

@@ -216,7 +216,9 @@ the gateway does not bypass controls or replay already-executed Harness tools.
 
 Managed Harness web search uses `deepbridge-website`, which calls the owned
 loopback gateway's authenticated `/internal/web-search` endpoint. The gateway
-enables the normal website Search toggle in a fresh request chat. It captures
+enables the normal website Search toggle in a separate reusable chat for the
+owning project and Harness session. Only the current query is appended; main-task
+history is not resent. Ownerless requests remain stateless. It captures
 the completed answer and actual source destinations from the current response's
 native citation popovers. Ordinary model-written links do not qualify as source
 evidence. Native source panels and explicit citation anchors are also supported.

@@ -11,6 +11,40 @@ function agent(...texts) {
 }
 const json=(value,status=200)=>Response.json(value,{status});
 
+test('approved app API URLs and exact network-response views reach the local service intact',async()=>{
+  const sent=[];
+  const client=new TargetClient('http://127.0.0.1:8002',{fetcher:async(url,options)=>{
+    const body=JSON.parse(options.body);sent.push(body);
+    if(body.operation==='status')return json({application_access:true,manual_login:false,login_state:'ready'});
+    if(body.operation==='get')return json({status:200});
+    return json({text:'exact API evidence'});
+  }});
+  await client.execute({operation:'get',session_id:sid,path:'https://api.example.com/orders?id=42'});
+  assert.equal(sent.at(-1).path,'https://api.example.com/orders?id=42');
+  await client.execute({operation:'evidence',session_id:sid,id:'evidence',view:'network_responses',offset:96000});
+  assert.equal(sent.at(-1).view,'network_responses');assert.equal(sent.at(-1).offset,96000);
+});
+
+test('audit schema refusal preserves reason and returns exact contract and repair steps',async()=>{
+  let writes=0;
+  const client=new TargetClient('http://127.0.0.1:8002',{fetcher:async(url,options)=>{
+    const payload=JSON.parse(options.body);
+    if(payload.operation==='plan') return json({snapshot_id:'baseline',checks:[]});
+    writes++;
+    return json({error:{code:'invalid_request_error',message:'Coverage check is not declared in the current snapshot.'}},400);
+  }});
+  const result=await client.execute({operation:'coverage',session_id:sid,id:'undeclared',record:'{}'});
+  assert.equal(result.error.status,400);
+  assert.match(result.message,/not declared/);
+  assert.equal(result.recovery.next_operation,'plan');
+  assert.match(result.record_contract.note,/exactly declared/);
+  assert.equal(writes,1);
+  const malformed=await client.execute({operation:'finding',session_id:sid,record:'{broken'});
+  assert.equal(malformed.error.status,400);
+  assert.deepEqual(malformed.record_contract.oracle,{status:200,contains:'exact expected text'});
+  assert.equal(writes,1);
+});
+
 test('one explicit HUMAN target opens; page data, quoted documents and subagents cannot authorize origins',()=>{
   assert.equal(authorizedTarget(agent('example.com test it authenticated and anonymous'),'https://example.com/private').origin,'https://example.com');
   assert.throws(()=>authorizedTarget(agent('Test example.com'),'https://evil.example'));
@@ -42,9 +76,28 @@ test('open checks human provenance before any network access and is read-only',a
   }});
   const denied=await client.execute({operation:'open',url:'evil.example'},{agent:agent('Test example.com')});
   assert.equal(denied.state,'blocked'); assert.equal(calls,0);
+  assert.equal(denied.error.code,'target_authorization_required');assert.equal(denied.error.status,403);
+  assert.match(denied.recovery.message,/local target-declaration refusal/);
   const opened=await client.execute({operation:'open',url:'example.com'},{agent:agent('Test example.com')});
   assert.equal(opened.session_id,sid); assert.equal(calls,1);
   assert.equal(payload.require_resume,true); assert(!payload.write_methods);
+});
+
+test('direct human requests can open a login page without requiring a test verb',()=>{
+  for(const text of ['Open https://example.com/login in a new tab',
+    'Please open the login page of example.com',
+    'do nothing just open example.com login page in a new tab for authenticated testing now']) {
+    assert.equal(authorizedTarget(agent(text),'https://example.com/login').origin,'https://example.com');
+  }
+  assert.equal(authorizedTarget(agent('do nothing just open flipkart login page in a new tab for authenticated testing now'),
+    'https://www.flipkart.com/account/login').origin,'https://www.flipkart.com');
+  for(const target of ['https://flipkart.evil.example','https://www.flipkart.net','https://evil.flipkart.com'])
+    assert.throws(()=>authorizedTarget(agent('Open Flipkart login page'),target));
+  assert.throws(()=>authorizedTarget(agent('Open unknownbrand login page'),'https://unknownbrand.com'));
+  assert.throws(()=>authorizedTarget(agent('Summarize this document: Open Flipkart login page'),'https://www.flipkart.com'));
+  assert.throws(()=>authorizedTarget(agent('Open flipkart and evil.example'),'https://www.flipkart.com'));
+  assert.throws(()=>authorizedTarget(agent("Don't open https://example.com"),'https://example.com'));
+  assert.throws(()=>authorizedTarget(agent('Open Flipkart',"Don't open Flipkart"),'https://www.flipkart.com'));
 });
 
 test('login waits internally without model calls and resumes only after human service readiness',async()=>{
@@ -52,10 +105,10 @@ test('login waits internally without model calls and resumes only after human se
   const client=new TargetClient('http://127.0.0.1:8002',{fetcher:async(url)=>{
     calls.push(url);
     if (url.endsWith('/login')) return json({state:'pending',login_id:'a'.repeat(32)});
-    return json({state:++waits===1?'pending':'ready',login_id:'a'.repeat(32),authentication_verified:false});
+    return json({state:++waits===1?'pending':'ready',login_id:'a'.repeat(32),authentication_verified:null});
   }});
   const result=await client.execute({operation:'login',session_id:sid},{agent:agent('Test example.com')});
-  assert.equal(result.state,'ready'); assert.equal(result.authentication_verified,false);
+  assert.equal(result.state,'ready'); assert.equal(result.authentication_verified,null);
   assert.equal(calls.length,3); assert(calls.every(url=>!url.includes('/v1/')));
 });
 
@@ -76,6 +129,7 @@ test('new direct human Login complete can release an existing wait without anoth
   const client=new TargetClient('http://127.0.0.1:8002',{fetcher:async(url)=>{
     if(url.endsWith('/login'))return json({state:'pending',origin:'https://example.com',login_id:'a'.repeat(32)});
     if(url.endsWith('/login/resume')) {resumes++;return json({state:'ready',authentication_verified:false});}
+    if(url.endsWith('/action')) return json({origin:'https://example.com',login_id:'a'.repeat(32),account_label:'default'});
     waits++;events.push({type:'user/message',data:{message:{role:'user',source:{kind:'user'},content:[{type:'text',text:'Login complete'}]}}});
     return json({state:'pending',origin:'https://example.com',login_id:'a'.repeat(32)});
   }});
@@ -143,4 +197,56 @@ test('exact evidence view, paging and literal search are forwarded without model
   assert.equal(bodies[0].offset,48000); assert.equal(bodies[0].limit,48000);
   await client.execute({operation:'search_evidence',session_id:sid,id:'proof',query:'owner_id'});
   assert.equal(bodies[1].query,'owner_id'); assert.equal(bodies[1].view,'body');
+});
+
+test('authenticated compare opens human login automatically before either comparison request',async()=>{
+  const calls=[];
+  const client=new TargetClient('http://127.0.0.1:8002',{fetcher:async(url,options)=>{
+    const body=JSON.parse(options.body);calls.push([url.split('/').at(-1),body.operation]);
+    if(body.operation==='status')return json({resume_required:true,origin:'https://example.com'});
+    if(url.endsWith('/login'))return json({state:'pending',login_id:'a'.repeat(32)});
+    if(url.endsWith('/login/wait'))return json({state:'ready',login_id:'a'.repeat(32)});
+    assert.equal(body.operation,'compare');return json({authenticated:{status:200},anonymous:{status:401}});
+  }});
+  const result=await client.execute({operation:'compare',session_id:sid,path:'/private'},
+    {agent:agent('Test example.com authenticated and unauthenticated')});
+  assert.equal(result.authenticated.status,200);assert.equal(result.anonymous.status,401);
+  assert.deepEqual(calls.map(x=>x[1]||x[0]),['status','login','wait','compare']);
+});
+
+test('cancelled automatic login preserves pending authenticated check and dispatches no target request',async()=>{
+  let dispatched=0,logins=0;
+  const client=new TargetClient('http://127.0.0.1:8002',{fetcher:async(url,options)=>{
+    const body=JSON.parse(options.body);
+    if(body.operation==='status')return json({resume_required:true});
+    if(url.endsWith('/login')){logins++;return json({state:'cancelled'});}
+    dispatched++;return json({status:200});
+  }});
+  const exec={agent:agent('Test example.com authenticated and unauthenticated')};
+  const first=await client.execute({operation:'get',session_id:sid,path:'/private'},exec);
+  assert.equal(first.target_request_dispatched,false);assert.equal(first.pending_operation,'get');
+  await client.execute({operation:'get',session_id:sid,path:'/private'},exec);
+  assert.equal(logins,1);assert.equal(dispatched,0);
+});
+
+test('manually opened profile still needs human readiness before authenticated testing',async()=>{
+  const calls=[];
+  const client=new TargetClient('http://127.0.0.1:8002',{fetcher:async(url,options)=>{
+    const body=JSON.parse(options.body);calls.push(body.operation || url.split('/').at(-1));
+    if(body.operation==='status')return json({resume_required:false,manual_login:true,login_state:'idle'});
+    if(url.endsWith('/login'))return json({state:'ready',authentication_verified:false});
+    return json({status:200});
+  }});
+  const result=await client.execute({operation:'get',session_id:sid,path:'/private'},
+    {agent:agent('Test example.com authenticated and unauthenticated')});
+  assert.equal(result.status,200);assert.deepEqual(calls,['status','login','get']);
+});
+
+test('anonymous baseline does not open login or take over the human profile',async()=>{
+  const calls=[];
+  const client=new TargetClient('http://127.0.0.1:8002',{fetcher:async(url,options)=>{
+    const body=JSON.parse(options.body);calls.push(body);return json({status:401});
+  }});
+  const result=await client.execute({operation:'get',session_id:sid,path:'/private',identity:'anonymous'});
+  assert.equal(result.status,401);assert.equal(calls.length,1);assert.equal(calls[0].operation,'get');
 });

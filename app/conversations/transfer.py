@@ -12,8 +12,10 @@ import secrets
 from dataclasses import dataclass
 from pathlib import Path
 
+from app.cli.files import replace_owned_temp
 from app.conversations.hybrid import owned_chat_url
 from app.errors import GatewayError
+from app.storage_budget import require_budget
 
 
 def sha(text):
@@ -52,7 +54,7 @@ def atomic_private(path, value):
             stream.write(value)
             stream.flush()
             os.fsync(stream.fileno())
-        temporary.replace(path)
+        replace_owned_temp(temporary, path)
     finally:
         temporary.unlink(missing_ok=True)
 
@@ -261,6 +263,12 @@ class TransferStore:
             "message_bytes": byte_limit,
         }
         transfer = Transfer(path, data, source)
+        require_budget(
+            self.directory,
+            512 * 1024 * 1024,
+            additional=len(source.encode()) + 4 * 1024 * 1024,
+            label="Multipart source and receipts",
+        )
         atomic_private(self.directory / (data["id"] + ".md"), source)
         # Check the real wrappers, including their hashes and part counts.
         if (

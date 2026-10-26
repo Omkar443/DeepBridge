@@ -12,7 +12,14 @@ import httpx
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--live", action="store_true", required=True)
-    parser.parse_args()
+    parser.add_argument("--supporting-repeats", type=int, default=210)
+    parser.add_argument(
+        "--rebase", action="store_true", help="Seed the lane before a large handoff"
+    )
+    parser.add_argument("--large-update", action="store_true")
+    options = parser.parse_args()
+    if not 210 <= options.supporting_repeats <= 1800:
+        parser.error("--supporting-repeats must be between 210 and 1800")
     root = Path(__file__).resolve().parents[1]
     key = (root / ".data/seekbridge-api-key").read_text().strip()
     fields = ("objective", "completed", "finding", "counterevidence", "decision", "pending")
@@ -37,7 +44,9 @@ def main():
     sections = []
     for name in fields:
         sections.append(f"Authoritative {name} marker: {facts[name]}\n")
-        sections.append("Synthetic previously reviewed supporting observation.\n" * 210)
+        sections.append(
+            "Synthetic previously reviewed supporting observation.\n" * options.supporting_repeats
+        )
     messages = [
         {
             "role": "user",
@@ -60,7 +69,32 @@ def main():
             stats = client.get("/internal/stats").raise_for_status().json()
             assert not stats["active_workers"] and not stats["queue"]["pending"], "Gateway busy"
             assert stats.get("context_delivery", {}).get("durable_multipart"), "Update not loaded"
-            for turn in range(2):
+            if options.rebase:
+                seed = (
+                    client.post(
+                        "/v1/chat/completions",
+                        json={
+                            "model": "deepseek-ui-harness",
+                            "messages": [
+                                {
+                                    "role": "user",
+                                    "content": "Synthetic test. Call "
+                                    "verify_handoff with these exact six facts: "
+                                    + json.dumps(facts),
+                                }
+                            ],
+                            "tools": tools,
+                            "tool_choice": "required",
+                            "stream": False,
+                        },
+                    )
+                    .raise_for_status()
+                    .json()["choices"][0]["message"]
+                )
+                assert json.loads(seed["tool_calls"][0]["function"]["arguments"]) == facts
+                client.headers["x-deepbridge-epoch"] = "synthetic-handoff"
+                report["seed_facts_exact"] = True
+            for turn in range(3 if options.large_update else 2):
                 response = client.post(
                     "/v1/chat/completions",
                     json={
@@ -122,9 +156,19 @@ def main():
                         "Call verify_handoff again using all six current facts.",
                     }
                 )
+                if options.large_update and turn == 0:
+                    messages[-1]["content"] += "\n" + (
+                        "NEW supporting evidence received after the initial dossier.\n" * 1400
+                    )
             assert report["turns"][0]["context_transfer_parts"] >= 2
+            if options.rebase:
+                assert report["turns"][0]["hybrid_mode"] == "fresh"
             assert report["turns"][1]["hybrid_mode"] == "reuse"
             assert report["turns"][1]["context_transfer_parts"] is None
+            if options.large_update:
+                assert report["turns"][2]["hybrid_mode"] == "reuse"
+                assert report["turns"][2]["context_transfer_parts"] is None
+                report["large_incremental_update"] = True
             report["passed"] = True
     finally:
         report["elapsed_seconds"] = round(perf_counter() - started, 3)

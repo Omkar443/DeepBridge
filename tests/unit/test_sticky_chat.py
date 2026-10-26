@@ -4,7 +4,7 @@ from time import perf_counter
 
 import pytest
 
-from app.browser.states import SubmissionState
+from app.browser.states import SubmissionState, WorkerState
 from app.config import Settings
 from app.errors import GatewayError
 from app.protocol.events import ReasoningDelta
@@ -39,7 +39,7 @@ async def test_150_turns_ignore_proactive_rotation_and_keep_exact_chat():
 
 
 @pytest.mark.parametrize("change", ["epoch", "system", "source", "tools", "thinking"])
-async def test_context_change_rebases_full_request_in_same_native_chat(change):
+async def test_context_change_sends_only_new_updates_in_same_native_chat(change):
     service, worker = sticky()
     first = request()
     await run(service, first)
@@ -58,15 +58,20 @@ async def test_context_change_rebases_full_request_in_same_native_chat(change):
     await run(service, second)
     assert worker.page.url == url
     assert worker.prepared[-1] == (None, True)
-    assert "Available functions" in worker.prompts[-1]
-    assert "authoritative current transcript" in worker.prompts[-1]
-    assert service.metrics.samples[-1]["hybrid_mode"] == "rebase"
+    assert "Audit the complete original source." not in worker.prompts[-1]
+    assert "Current authoritative working-context updates" in worker.prompts[-1]
+    assert ("Available functions" in worker.prompts[-1]) == (change in {"tools", "thinking"})
+    if change == "system":
+        assert "Current policy" in worker.prompts[-1]
+    elif change == "source":
+        assert "Current source" in worker.prompts[-1]
+    assert service.metrics.samples[-1]["hybrid_mode"] == "reuse"
     await run(service, request(continuation(second), epoch=second._hybrid_epoch))
     assert worker.page.url == url
     assert service.hybrid.data["agent-a"].turns == 3
 
 
-async def test_missing_optional_signature_keeps_chat_and_rebases_instead_of_rotating():
+async def test_missing_optional_signature_keeps_chat_and_sends_only_new_messages():
     service, worker = sticky()
     original = worker.signature
 
@@ -82,11 +87,12 @@ async def test_missing_optional_signature_keeps_chat_and_rebases_instead_of_rota
     await run(service, request(continuation(first)))
     assert worker.page.url == url
     assert worker.prepared[-1] == (None, True)
-    assert "Available functions" in worker.prompts[-1]
+    assert "Available functions" not in worker.prompts[-1]
+    assert "Audit the complete original source." not in worker.prompts[-1]
     assert service.hybrid.data["agent-a"].turns == 2
 
 
-async def test_invalid_answer_with_unavailable_signature_first_rebases_same_chat():
+async def test_invalid_answer_with_unavailable_signature_gets_short_same_chat_correction():
     service, worker = sticky()
 
     async def unavailable(**kwargs):
@@ -97,7 +103,8 @@ async def test_invalid_answer_with_unavailable_signature_first_rebases_same_chat
     job = request()
     await run(service, job)
     assert worker.prepared == [(None, False), (None, True)]
-    assert "Available functions" in worker.prompts[-1]
+    assert "response format correction" in worker.prompts[-1]
+    assert "Available functions" not in worker.prompts[-1]
     assert service.hybrid.data["agent-a"].turns == 2
 
 
@@ -205,13 +212,127 @@ async def test_repeated_exhaustion_is_bounded_and_original_deadline_is_preserved
     assert len(worker.prepared) == 2
 
 
-async def test_repeated_invalid_completed_contract_is_a_real_failure_and_switches_once():
+@pytest.mark.parametrize("probe", ["normal", "missing", "unavailable"])
+async def test_two_invalid_completed_answers_are_corrected_without_creating_another_chat(probe):
     service, worker = sticky()
+    if probe != "normal":
+
+        async def signature(**kwargs):
+            if probe == "unavailable":
+                raise TimeoutError
+            return None
+
+        worker.adapter.conversation_signature = signature
     worker.outputs = ["{invalid", "{invalid again", OUTPUT]
     job = request()
     await run(service, job)
-    assert worker.prepared == [(None, False), (None, True), (None, False)]
+    assert worker.prepared == [(None, False), (None, True), (None, True)]
     assert job._harness_response is not None
+    assert all("response format correction" in text for text in worker.prompts[1:])
+    assert all("Available functions" not in text for text in worker.prompts[1:])
+    assert service.hybrid.data["agent-a"].turns == 3
+    assert service.metrics.samples[-1]["response_repair_count"] == 2
+    assert service.metrics.samples[-1]["hybrid_reason"] != "invalid_response"
+    url = worker.page.url
+    await run(service, request(continuation(job)))
+    assert worker.page.url == url
+
+
+@pytest.mark.parametrize("native_receipt", [False, True])
+async def test_format_correction_exhaustion_is_bounded_and_retains_original_chat(native_receipt):
+    service, worker = sticky(worker_acquire_timeout_seconds=1)
+    if native_receipt:
+
+        async def receipt(expected=None):
+            return None
+
+        worker.adapter.conversation_receipt = receipt
+    worker.outputs = ["{bad", "{still bad", "{bad again"]
+    original = worker.generate
+    deadlines = []
+
+    async def tracked(prompt, **kwargs):
+        deadlines.append(kwargs["deadline"])
+        async for item in original(prompt, **kwargs):
+            yield item
+
+    worker.generate = tracked
+    job = request()
+    with pytest.raises(GatewayError) as error:
+        await run(service, job)
+    assert error.value.kind == "invalid_tool_response"
+    assert worker.prepared == [(None, False), (None, True), (None, True)]
+    assert len(deadlines) == 3 and len(set(deadlines)) == 1
+    assert job._harness_response is None
+    url = worker.page.url
+    record = service.hybrid.data["agent-a"]
+    assert (
+        record.url == url and record.signature is None and len(record.history) == len(job.messages)
+    )
+    assert record.interrupted
+    # Input delivery survives failed answer validation; resuming does not replay
+    # the same input or represent unvalidated tools as executed actions.
+    worker.state = WorkerState.READY  # Model completion of normal worker recovery.
+    service.scheduler.pool.available.put_nowait(worker)
+    await run(service, request())
+    assert worker.page.url == url and worker.prepared[-1] == (None, True)
+    assert "Audit the complete original source." not in worker.prompts[-1]
+
+
+@pytest.mark.parametrize(
+    "changed_url", ["https://chat.deepseek.com/", "https://chat.deepseek.com/a/other"]
+)
+async def test_chat_changed_during_repair_probe_never_receives_correction(changed_url):
+    service, worker = sticky()
+    worker.outputs = ["{invalid", OUTPUT]
+
+    async def changed(**kwargs):
+        worker.page.url = changed_url
+        return None
+
+    worker.adapter.conversation_signature = changed
+    job = request()
+    with pytest.raises(GatewayError) as error:
+        await run(service, job)
+    assert error.value.kind == "browser_context_changed"
+    assert len(worker.prompts) == 1 and len(worker.prepared) == 1
+    assert job._harness_response is None
+    assert service.hybrid.data["agent-a"].url == "https://chat.deepseek.com/a/chat-1"
+
+
+async def test_account_control_during_correction_probe_is_not_swallowed_or_replayed():
+    service, worker = sticky()
+    worker.outputs = ["{invalid", OUTPUT]
+
+    async def blocked(**kwargs):
+        raise GatewayError("authentication_required", "Manual login is required", 401)
+
+    worker.adapter.conversation_signature = blocked
+    with pytest.raises(GatewayError) as error:
+        await run(service, request())
+    assert error.value.kind == "authentication_required"
+    assert len(worker.prompts) == 1 and len(worker.prepared) == 1
+
+
+async def test_transcript_changed_before_correction_send_never_creates_replacement():
+    service, worker = sticky()
+    worker.outputs = ["{invalid", OUTPUT]
+    original = worker.generate
+
+    async def changed_before_send(prompt, **kwargs):
+        if len(worker.prompts) == 1:
+            worker.transcript.append("Manually changed transcript")
+        async for item in original(prompt, **kwargs):
+            yield item
+
+    worker.generate = changed_before_send
+    job = request()
+    with pytest.raises(GatewayError) as error:
+        await run(service, job)
+    assert error.value.kind == "browser_context_changed"
+    assert worker.prepared == [(None, False), (None, True)]
+    assert len(worker.prompts) == 1
+    assert job._harness_response is None
 
 
 async def test_single_prompt_capacity_remains_enforced_before_browser_send():

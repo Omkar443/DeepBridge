@@ -21,7 +21,12 @@ def make_lifespan(settings: Settings):
         manager = BrowserManager(settings, pool, metrics)
         scheduler = EmbeddedScheduler(pool, settings)
         service = ChatService(
-            settings, scheduler, ConversationStore(settings.conversation_cache_size), metrics
+            settings,
+            scheduler,
+            ConversationStore(settings.conversation_cache_size),
+            metrics,
+            hybrid_checkpoint_path=settings.browser_profile_path.parent
+            / (settings.browser_profile_path.name + "-continuity.json"),
         )
         app.state.manager, app.state.service = manager, service
         app.state.pool, app.state.metrics, app.state.scheduler = pool, metrics, scheduler
@@ -31,6 +36,8 @@ def make_lifespan(settings: Settings):
             await manager.start()
             yield
         finally:
+            scheduler.accepting = False
+            await app.state.requests.shutdown(settings.shutdown_timeout_seconds)
             await service.shutdown()
             await target_browser.close()
             await manager.close()

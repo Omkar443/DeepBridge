@@ -63,6 +63,19 @@ Run --wsl on Windows only. In WSL, run dsh against the generated provider overla
     )
     result.add_argument("--port", type=int, help="API port override (1-65535)")
     result.add_argument(
+        "--browser",
+        choices=["chromium", "chrome", "msedge"],
+        help="DeepSeek browser; Chrome/Edge must already be installed (dedicated login profile)",
+    )
+    result.add_argument(
+        "--import-firefox",
+        nargs="?",
+        const=Path("auto"),
+        type=Path,
+        metavar="PROFILE",
+        help="Import Firefox DeepSeek login; auto-detect profile when omitted; use with --start",
+    )
+    result.add_argument(
         "--wsl",
         action="store_true",
         help="Windows: start a key-protected loopback relay for WSL Harness",
@@ -101,6 +114,8 @@ def environment(args) -> dict[str, str]:
     env["PLAYWRIGHT_BROWSERS_PATH"] = str(cache)
     if args.port is not None:
         env["PORT"] = str(args.port)
+    if args.browser:
+        env["BROWSER_CHANNEL"] = args.browser
     if args.headed or args.headless:
         env["BROWSER_HEADLESS"] = "true" if args.headless else "false"
     if args.wsl:
@@ -257,11 +272,28 @@ def read_status(settings) -> bool:
 
 
 def doctor(settings) -> bool:
-    from playwright.sync_api import sync_playwright
+    from playwright.sync_api import Error, sync_playwright
+
+    from app.browser.launch import launch_options
 
     with sync_playwright() as pw:
-        browser = Path(pw.chromium.executable_path)
-    ok = browser.is_file()
+        chromium_installed = Path(pw.chromium.executable_path).is_file()
+        if settings.browser_channel == "chromium":
+            ok = chromium_installed
+        else:
+            try:
+                # Check the requested installed channel without opening any
+                # website or touching its persistent login profile.
+                browser = pw.chromium.launch(
+                    headless=True,
+                    chromium_sandbox=True,
+                    timeout=20000,
+                    **launch_options(pw, settings.browser_channel),
+                )
+                browser.close()
+                ok = True
+            except Error:
+                ok = False
     print(
         json.dumps(
             {
@@ -269,9 +301,11 @@ def doctor(settings) -> bool:
                 "platform": platform.system(),
                 "project": str(ROOT),
                 "venv": sys.prefix,
-                "chromium_installed": ok,
+                "chromium_installed": chromium_installed,
+                "browser_channel": settings.browser_channel,
+                "selected_browser_available": ok,
                 "config_exists": (ROOT / ".env").is_file(),
-                "profile": str(settings.browser_profile_dir.resolve()),
+                "profile": str(settings.browser_profile_path.resolve()),
                 "browser_mode": "background" if settings.browser_headless else "visible",
                 "api": api_url(settings) + "/v1",
                 "harness_model": "deepseek-ui-harness",
@@ -282,7 +316,10 @@ def doctor(settings) -> bool:
         )
     )
     if not ok:
-        print("Run --setup to install Chromium. Linux missing libraries: --setup --with-deps.")
+        if settings.browser_channel == "chromium":
+            print("Run --setup to install Chromium. Linux missing libraries: --setup --with-deps.")
+        else:
+            print("Install the selected Chrome/Edge browser and check its launch policies.")
     return ok
 
 
@@ -303,7 +340,7 @@ def stop_owned() -> bool:
     if not rpc(RUNTIME, "stop", expected_instance=instance):
         raise RuntimeError("The owned API changed or became unreachable; use --status and retry.")
     print("Graceful shutdown requested. Active work drains before Chromium closes.", flush=True)
-    rpc(RUNTIME, "wait", timeout=36, expected_instance=instance)
+    rpc(RUNTIME, "wait", timeout=121, expected_instance=instance)
     # Closing control sockets can drop the wait reply before __exit__ releases its lock.
     # Acquiring that lock confirms Chromium and the relay have finished closing.
     deadline = time.monotonic() + 5
@@ -320,6 +357,9 @@ def stop_owned() -> bool:
 
 
 def start(settings, check: bool = False, wsl: bool = False, wsl_port: int = 8002) -> int:
+    from app.cli.runtime_logs import install_runtime_output
+
+    install_runtime_output()
     import uvicorn
 
     from app.main import create_app
@@ -391,8 +431,10 @@ def main(argv: list[str] | None = None) -> int:
     args_list = list(sys.argv[1:] if argv is None else argv)
     options = parser()
     args = options.parse_args(args_list)
-    for field in ("output", "patch"):
+    for field in ("output", "patch", "import_firefox"):
         path = getattr(args, field)
+        if field == "import_firefox" and path == Path("auto"):
+            continue
         if path is not None and not path.is_absolute():
             setattr(args, field, Path(os.environ.get("SEEKBRIDGE_CALLER_DIR", os.getcwd())) / path)
     actions = [
@@ -405,6 +447,7 @@ def main(argv: list[str] | None = None) -> int:
         args.harness_config,
         args.harness_check,
         args.export is not None,
+        args.import_firefox is not None,
     ]
     if not any(actions):
         options.print_help()
@@ -421,7 +464,9 @@ def main(argv: list[str] | None = None) -> int:
         args.harness_check,
         args.export is not None,
     ]
-    if sum(exclusive) > 1 or (any(exclusive) and any([args.setup, args.login, args.start])):
+    if sum(exclusive) > 1 or (
+        any(exclusive) and any([args.setup, args.login, args.start, args.import_firefox])
+    ):
         options.error("Use one maintenance action, or combine --setup --login --start.")
     if args.with_deps and not args.setup:
         options.error("--with-deps requires --setup")
@@ -435,6 +480,8 @@ def main(argv: list[str] | None = None) -> int:
         options.error("--check requires --start")
     if args.keep_login_open and not args.login:
         options.error("--keep-login-open requires --login")
+    if args.import_firefox and args.login:
+        options.error("Use either --import-firefox or --login, optionally with --start.")
     try:
         if sys.version_info < (3, 11):  # noqa: UP036 -- launcher runs before installation
             raise RuntimeError("Install Python 3.11 or newer.")
@@ -449,7 +496,12 @@ def main(argv: list[str] | None = None) -> int:
         target = venv_path()
         executable = target / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
         env = environment(args)
-        if args.login and args.start:
+        if args.import_firefox == Path("auto"):
+            from app.cli.firefox_profiles import discover_firefox_profile
+
+            # Discovery must succeed before draining any running browser/API.
+            args.import_firefox = discover_firefox_profile()
+        if (args.login or args.import_firefox) and args.start:
             stop_owned()
         env.setdefault("SEEKBRIDGE_CALLER_DIR", os.getcwd())
         installed = (
@@ -463,7 +515,7 @@ def main(argv: list[str] | None = None) -> int:
             if executable.exists()
             else False
         )
-        if args.setup or (not installed and (args.start or args.login)):
+        if args.setup or (not installed and (args.start or args.login or args.import_firefox)):
             with ProjectLock(RUNTIME.with_suffix(".lock")):
                 executable = setup(args, env, target)
         elif not installed:
@@ -535,6 +587,17 @@ def main(argv: list[str] | None = None) -> int:
                 if args.patch:
                     command.append(str(args.patch))
             return subprocess.run(command, cwd=ROOT, env=check_env).returncode
+        if args.import_firefox:
+            if rpc(RUNTIME):
+                raise RuntimeError(
+                    "The API owns the destination profile. Combine import with --start."
+                )
+            from app.cli.firefox_session import import_firefox_session
+
+            with ProjectLock(RUNTIME.with_suffix(".lock")):
+                report = asyncio.run(import_firefox_session(args.import_firefox, settings))
+                write_text(ROOT / ".data/firefox-session-import-report.json", json.dumps(report))
+                print(json.dumps(report), flush=True)
         if args.login:
             if rpc(RUNTIME):
                 raise RuntimeError(

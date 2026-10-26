@@ -14,6 +14,9 @@ STATE = ROOT / ".data/seekbridge-relay-owner.json"
 
 
 def main(argv=None):
+    from app.cli.runtime_logs import install_runtime_output
+
+    install_runtime_output()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--distro", required=True)
     parser.add_argument("--user", required=True)

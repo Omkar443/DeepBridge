@@ -141,9 +141,12 @@ retries disabled: a timeout or broken connection does not prove that the website
 failed to accept the prompt.
 
 SeekBridge handles a narrower case internally. `HARNESS_RESPONSE_RETRIES=1` permits
-one fresh ordinary website chat after a **completed stateless tool-envelope response**
-fails strict validation. Original messages, schemas, and the total deadline are
-retained. No answer or tool call from the failed attempt reaches Harness. It never
+one format correction after a **completed stateless tool-envelope response**
+fails strict validation. In the default sticky-chat mode, every allowed correction
+uses that response's existing chat and a short correction message. Invalid formatting
+alone never creates a replacement chat. Exhausted corrections report the failure
+and retain the original chat locator for explicit resumption. Original schemas and
+the total deadline remain authoritative. No answer or tool call from the failed attempt reaches Harness. It never
 executes tools or guesses malformed arguments. Retry notices are SSE comments and
 metadata logs; public thinking from both attempts can appear, separated by a blank line.
 

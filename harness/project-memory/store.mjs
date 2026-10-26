@@ -1,6 +1,6 @@
 // Private, transactional project archives. Original events are immutable and hashed.
 import {DatabaseSync} from 'node:sqlite';
-import {mkdirSync, chmodSync, realpathSync} from 'node:fs';
+import {mkdirSync, chmodSync, realpathSync, statSync, statfsSync} from 'node:fs';
 import {join, resolve} from 'node:path';
 import {createHash} from 'node:crypto';
 
@@ -15,10 +15,11 @@ export function textOf(blocks) {
     b.type === 'tool-result' ? textOf(b.content) : '').join('');
 }
 export class ProjectStore {
-  constructor(root, cwd) {
+  constructor(root, cwd, {maxBytes = 2 * 1024 ** 3} = {}) {
     try { cwd = realpathSync(cwd); } catch { cwd = resolve(cwd); }
     this.project = hash(cwd);
     this.directory = join(root, this.project);
+    this.maxBytes = maxBytes;
     mkdirSync(this.directory, {recursive: true, mode: 0o700});
     if (process.platform !== 'win32') chmodSync(this.directory, 0o700);
     this.db = new DatabaseSync(join(this.directory, 'project.sqlite'));
@@ -30,11 +31,25 @@ export class ProjectStore {
       CREATE TABLE IF NOT EXISTS cursors(session TEXT PRIMARY KEY,next INTEGER);`);
   }
   close() { this.db.close(); }
+  capacity(additional = 0) {
+    let used = 0;
+    for (const suffix of ['', '-wal', '-shm']) {
+      try { used += statSync(join(this.directory, 'project.sqlite' + suffix)).size; }
+      catch (error) { if (error.code !== 'ENOENT') throw error; }
+    }
+    const disk = statfsSync(this.directory);
+    if (used + additional > this.maxBytes || disk.bavail * disk.bsize < 256 * 1024 ** 2 + additional)
+      throw Object.assign(new Error('Project archive storage budget reached. Export and explicitly retire inactive data; original evidence was preserved.'), {code: 'INSUFFICIENT_STORAGE'});
+    return used;
+  }
   archive(session) {
     const row = this.db.prepare('SELECT next FROM cursors WHERE session=?').get(session.id);
     const start = row?.next ?? 0;
     this.db.exec('BEGIN IMMEDIATE');
     try {
+      let required = 65536;
+      for (let i=start; i<session.seq; i++) required += Buffer.byteLength(JSON.stringify(session.eventAt(i))) * 3;
+      this.capacity(required);
       const insert = this.db.prepare('INSERT OR IGNORE INTO events VALUES(?,?,?,?,?)');
       for (let i = start; i < session.seq; i++) {
         const event = session.eventAt(i);
@@ -80,6 +95,7 @@ export class ProjectStore {
     if (chars(json) > 12000) throw new Error('Checkpoint record exceeds 12000 characters; split into separate records');
     this.db.exec('BEGIN IMMEDIATE');
     try {
+      this.capacity(Buffer.byteLength(json) * 3 + 65536);
       if (this.record(id).revision !== revision) throw new Error('Revision conflict; read latest record before updating');
       this.db.prepare('INSERT INTO records VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET revision=excluded.revision,json=excluded.json')
         .run(id, revision + 1, json);

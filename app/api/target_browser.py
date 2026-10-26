@@ -17,6 +17,8 @@ class RegisterTarget(BaseModel):
     write_paths: list[str] = Field(default_factory=list, max_length=32)
     write_methods: list[str] = Field(default_factory=list, max_length=4)
     require_resume: bool = False
+    account_label: str = Field(default="default", pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,31}$")
+    role_label: str | None = Field(default=None, max_length=64, pattern=r"^[\w .:-]*$")
 
 
 class TargetAction(BaseModel):
@@ -67,6 +69,19 @@ class CloseTarget(BaseModel):
     session_id: str = Field(pattern=r"^[a-f0-9]{16}$")
 
 
+class ApplicationPolicy(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    session_id: str = Field(pattern=r"^[a-f0-9]{16}$")
+    application_access: bool = False
+    asset_origins: list[str] = Field(default_factory=list, max_length=64)
+    application_origins: list[str] = Field(default_factory=list, max_length=64)
+
+
+class ApplicationDefaults(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    application_access: bool
+
+
 def manager(request: Request):
     result = getattr(request.app.state, "target_browser", None)
     if result is None:
@@ -77,7 +92,13 @@ def manager(request: Request):
 @router.post("/internal/target-browser/register")
 async def register_target(body: RegisterTarget, request: Request):
     return await manager(request).register(
-        body.url, body.read_paths, body.write_paths, body.write_methods, body.require_resume
+        body.url,
+        body.read_paths,
+        body.write_paths,
+        body.write_methods,
+        body.require_resume,
+        account_label=body.account_label,
+        role_label=body.role_label,
     )
 
 
@@ -89,6 +110,19 @@ async def target_sessions(request: Request):
             browser._public_session(sid, session) for sid, session in browser.sessions.items()
         ]
     }
+
+
+@router.post("/internal/target-browser/application-policy")
+async def application_policy(body: ApplicationPolicy, request: Request):
+    # Trusted local administration only; deliberately absent from model tool operations.
+    return await manager(request).configure_application(
+        body.session_id, body.application_access, body.asset_origins, body.application_origins
+    )
+
+
+@router.post("/internal/target-browser/application-defaults")
+async def application_defaults(body: ApplicationDefaults, request: Request):
+    return await manager(request).configure_application_defaults(body.application_access)
 
 
 @router.post("/internal/target-browser/action")
@@ -177,6 +211,9 @@ async def target_audit(body: AuditAction, request: Request):
                 "read_paths": session.read_paths,
                 "write_paths": session.write_paths,
                 "write_methods": session.write_methods,
+                "application_access": session.application_access,
+                "application_origins": sorted(session.application_origins),
+                "asset_origins": sorted(session.asset_origins),
             },
         }
         return store.snapshot(sid, value)

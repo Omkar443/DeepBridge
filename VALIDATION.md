@@ -1,4 +1,305 @@
-# Actual validation — updated 2026-10-06
+# Validation status — 2026-10-26
+
+Release 0.5.0 is activated. S01–S15, S17/S18 and follow-on features 2–4
+are loaded in the Windows gateway and installed Harness. S16 passed the measured
+two-hour gate. Ordinary live checks passed after activation: a gateway restart
+preserved one native working chat and delivered only the new continuation; two
+searches reused a separate native chat with three observed sources each and no
+multipart history replay. Seventeen managed plugin files matched source.
+Historical sections below describe earlier releases and failed attempts.
+
+- 454 unit cases verified, all 160 Chromium cases after S17, and all 62 JavaScript cases
+  passed. Ruff checks and formatting passed for changed application code.
+- Installed Harness: 35 synthetic requests, 33 real file reads, and one recovery
+  notice persisted without entering model messages. Reasoning-only and truncated
+  streams each failed explicitly with zero tools.
+- Installed Harness search: two independent sessions each completed two searches
+  using one owner per session; cross-session owners differed. Six synthetic model
+  requests and four search requests, with valid replayable citation results.
+- Installed Harness UI: four distinct recovery rows survived reload; zero page
+  errors. Coverage includes the maximum multipart/activation counters, and a
+  protocol regression verifies every currently emitted gateway progress reason.
+- Real Chromium target identities: account A 200, B 403, admin 200, anonymous 401;
+  credentials redacted while business IDs remain intact. Lost A recovers its own
+  profile without changing B. Cross-account evidence retrieval is refused. Closing,
+  reopening and manager restart preserve each profile. Identity metadata failure
+  refuses a browser launch with no reserved-profile or cleanup-owner leak.
+- The current sustained run uses only synthetic local pages through the actual
+  Windows gateway, WSL relay, installed Harness and Chromium. Source hashes,
+  receipt integrity, owned processes, task/handle counts, RSS and storage are
+  recorded. Short and interrupted attempts do not count as an S16 pass.
+
+A sustained attempt failed its browser memory gate at about 76 minutes. A real
+closed-observer detached-row retention defect was reproduced and repaired. A
+separate large-page rendering probe established excessive fixture layout cost
+without an observer; the provider fixture now preserves full server history while
+serving and mounting a bounded native tail. Resource thresholds are unchanged.
+A subsequent 45-minute attempt failed the process-ownership gate. The monitor
+had a reproduced Windows parent-PID reuse defect and lacked orphan identity
+evidence. Creation-time ancestry validation and bounded identity metadata were
+added; all 11 resource/viewport cases pass, including real-orphan rejection.
+That run remains failed. An 82-minute attempt then exposed missing recovery for a dropped read-only
+context preflight, with resource/ownership checks still within bounds. The repair
+uses three bounded attempts within one original 10-second deadline; login,
+challenge, rate, validation and storage failures retain their explicit meaning.
+All 62 JavaScript cases passed. Installed Harness recovered a dropped connection
+and 503 in each of three scenarios; valid workflow completed 35 requests and 33
+reads, and invalid-output scenarios executed zero tools. Prompt/tool submissions
+remain unreplayed. A later 84-minute attempt stopped on an unclassified private fixture-control
+503. Fifty independent cold gateway/target restart comparisons then passed.
+Control-operation and underlying-cause diagnostics were added; the failure remains
+unreproduced and the attempt remains failed. That failed attempt preceded the final passing two-hour run and live checks below.
+
+The final measured attempt passed: 406 cycles, 282 successful cycles and 124
+expected blocked/cancelled cycles, 35 auxiliary agents, 282 real file reads and
+7,211.797 seconds of installed-Harness execution. Each fault scenario ran 31 or
+32 times. Peak measured browser RSS was 1,292 MiB, gateway RSS 185 MiB and Harness
+RSS 223 MiB; no owned process or idle request owners leaked. Source fingerprint
+was unchanged throughout. Transfer source hashes and receipt ordering passed,
+with interrupted transfer evidence preserved. The saved report is
+`.data/stability-features-soak.json`. The earlier unclassified fixture-control
+503 did not recur; its cause remains unproven, and its failed report is retained.
+
+
+
+## Universal application rendering, dependency discovery and API evidence
+
+The authenticated shell was missing its application execution: the old policy
+blocked CDN scripts/styles and captured before asynchronous application data
+arrived. The renderer now presents the already fetched response as a native
+document with its real URL and CSP, loads dependencies and observes bounded
+fetch/XHR response bodies. It does not issue the document request twice.
+`network_responses` is an exact paginated/searchable evidence view; omitted headers,
+truncated bodies, response-count limits and unfinished rendering stay explicit.
+
+Application mode discovers dependency origins from real browser traffic, with no
+brand list or domain template. Native app/API operations can proceed without
+per-action dialogs under the human-authorized policy. Explicit API URLs and CDN
+bundle inspection are supported. Unknown direct tool origins and public-to-local
+network discovery remain restricted. Sessions are isolated by target. Multi-host
+cookie/storage state comes only from that target's dedicated human profile;
+testing rotations, human refresh and revocation are covered by local checks.
+
+The human explicitly approved application access for future declared targets.
+The saved default is enabled. Both the trusted CLI and local administration API
+manage it; the model tool cannot grant or change it. Per-target overrides persist
+and take precedence. Documentation is in TARGET_AUDITS.md.
+
+Validation completed:
+
+- Full regression run: **435 Python tests passed**, two opt-in remote cases
+  deselected, 533.81 seconds. The subsequently added multi-host cookie case and
+  final affected suite passed separately: **61 browser/auth/recovery/evidence
+  tests**, 163.36 seconds. This covers 436 unique Python cases across those runs.
+- **44 JavaScript tests passed**; Ruff lint and formatting passed.
+- A new target with empty CDN/API host lists loaded its unknown cross-origin
+  bundle, executed its credentialed POST and XHR, hydrated an exact order marker,
+  and exposed the actual API response. An unrelated new target inherited the
+  default; explicit opt-out survived restart. Large API body limits, exact
+  evidence paging, credential masking, cookie refresh/logout and no context
+  accumulation were checked on disposable local fixtures.
+- Installed Harness with generic discovery and forced browser loss passed:
+  nine model requests, eight target calls, exactly one app POST, one simulated
+  local human signal, preserved human document, zero stderr bytes, 46.55 seconds.
+- The comprehensive real DeepSeek/Harness SPA workflow also passed: 16 target
+  calls, exactly one app POST, forced browser loss and preserved human document,
+  zero stderr bytes, 413.64 seconds. The final live generic saved-default run
+  passed in **118.44 seconds** with **zero preset CDN/API origins**, four target
+  tool calls, one app POST, forced browser loss and preserved human document;
+  the model returned the exact unpredictable order marker. No stderr output.
+- The previously blocked real Flipkart public bundle returned HTTP 200 through
+  the service, 27,696 bytes of JavaScript, using anonymous access. No real account
+  endpoint or write was used for that check. This verifies the reported CDN
+  permission failure independently of the disposable SPA fixtures.
+- The trusted default-setting CLI returned exit zero and the saved preference
+  is true. Managed plugin hashes match the completed source.
+
+Safe release report: `.data/validation-universal-application.json`; live evidence
+summary: `.data/target-harness-live.json`; public bundle proof:
+`.data/flipkart-bundle-access.json`. No private session values are in these reports.
+
+These finite checks do not establish compatibility with every possible site or
+unlimited uptime. Normal browser security, login/MFA, website verification and
+server access controls remain real prerequisites. Local test account signals
+were simulated only in disposable fixtures, never for real account verification.
+
+## Native authenticated context isolation and automatic recovery
+
+The previous implementation parked the human login page at `about:blank` and
+replaced scoped native navigation with a bounded HTTP proxy. Redirect/resource
+aborts could therefore produce Chromium `ERR_FAILED`; `on_target=false` could be
+an artifact of deliberate parking. Login status also always reported
+`authentication_verified=false` although no account verification had occurred.
+
+The human browser now remains native and separate from model-controlled testing.
+A temporary scoped Chromium context copies approved-origin cookies, localStorage,
+sessionStorage and IndexedDB locally in memory. Authenticated fetches use native
+Chromium; anonymous requests use a separate HTTP client. Test response cookies
+cannot modify the human profile. Closed/crashed testing contexts rebuild before
+dispatch. Human navigation failures restore the login document with bounded
+handling of Chromium's asynchronous error-page commit and a cooldown. Captured
+application scripts cannot continue making target requests between actions.
+Unknown authentication is null/unverified; actual scoped account evidence is
+required. Missing native header observations and opaque redirect bodies are
+explicit evidence gaps. Uncertain requests, especially writes, are never replayed.
+
+Audit tool descriptions now specify the exact reproduction oracle and snapshot /
+coverage shapes. Validation refusals preserve the service reason and return the
+contract plus correction steps, without fabricating check IDs or weakening gates.
+
+Final validation:
+
+- **431 Python tests passed**, two opt-in remote tests deselected, 442.89 seconds.
+- **43 JavaScript tests passed**; Ruff lint and formatting checks passed.
+- All **49 target browser/workflow/recovery checks passed**, including 24 successive
+  identity comparisons with five injected testing-context losses. The human
+  document persisted and live contexts stayed at two rather than accumulating.
+- The installed offline Harness passed nine model requests/eight tool calls with
+  one forced browser shutdown and the human login document preserved (34.35 seconds).
+- The real verified DeepSeek → installed WSL Harness → local Windows service →
+  Chromium workflow passed with one forced browser shutdown, 21 target tool calls,
+  one simulated human signal for the disposable local account, preserved human
+  document, isolated 401/200 identities, rich evidence and exact marker retrieval
+  (232.36 seconds, zero stderr bytes). Gateway counters recorded 16 successful
+  model requests and zero failures; recent turns reused the same native chat.
+- The running gateway is ready with one available worker; managed Harness is
+  running and plugin hashes match. The original target reopened with its exact
+  profile/scope and human readiness prerequisite.
+
+Safe reports: `.data/validation-auth-context-isolation.json`,
+`.data/target-harness-live.json`, `.data/target-harness-offline.json`, and
+`.data/auth-release-runtime.json`. Live validation used a disposable local target,
+not the real Flipkart account. No private credential values are in these reports.
+These checks establish the tested recovery behavior, not unlimited uptime or
+universal portability of device-bound authentication. Normal login/MFA and
+website verification remain human-owned.
+
+## Automatic target recovery and delta-only working chats
+
+The reported anonymous GET was blocked solely because the target tab was closed,
+before HTTP dispatch. Anonymous scoped GETs now work independently of both the
+tab and browser context, including the exact supplied query shape against a
+disposable local server. Browser-dependent operations adopt surviving suitable
+tabs, reopen tabs in the same authenticated context, or restore the same scoped
+persistent profile. Rebuilding the profile invalidates old proposals/auth-header
+state and automatically opens the current human readiness flow. Pending login
+waits recover a lost tab or receive a replacement wait locator without another
+model turn. Failed launches have bounded deadlines and a cooldown; completed or
+uncertain target actions are not replayed.
+
+The ACK-loop trace showed several successful turns repeatedly submitting
+578,941–590,373 characters as 13 parts after virtual transcript checks exposed
+only six rows. Working chats now verify the owned completed native pair and API
+history/answer anchor. They receive only exact new messages/results and novel
+working-context updates, even across compaction. Large new evidence first uses
+one completely checked editor entry, with splitting only after a known native
+input limit. An unverifiable continuation seeds a replacement chat instead of
+repeatedly injecting the full dossier into the old chat.
+
+The clean full suite passed 422 Python tests (two remote opt-in tests deselected)
+in 383.00 seconds. The later-added pending-profile login-wait case passed separately;
+all ten target recovery cases, the quoted-length regression and both exhaustion
+checks also passed against the final source. All 42 JavaScript checks and Ruff
+lint/format checks passed. Local browser cases cover tab/process loss, concurrent
+repair, pending human waits, pre-dispatch closure, failed launch cooldown, exact
+scope retention, proposal revocation, no write replay, virtual-scan failure,
+compacted API overlap and restored native documents.
+
+Installed WSL Harness → Windows target service/Chromium passed with a forced
+browser-process closure immediately after registration: the anonymous baseline
+still completed, then the scoped profile/login flow recovered, comparison returned
+anonymous 401/authenticated 200 and exact tail evidence was retrieved. This used
+one simulated human readiness signal for a disposable local account, nine model
+turns and eight target calls, completing in 21.82 seconds.
+
+After ordinary human DeepSeek verification, the live three-turn synthetic check
+staged the initial 71,716-character source once in two parts. Its approximately
+83,000-character NEW evidence update then completed in one message with no ACK
+transfer, and the third small turn reused the same chat too. All six random facts
+were exact on every turn. The run completed in 38.21 seconds; its two continuation
+calls took 8.05 and 6.03 seconds. The gateway and managed plugin were reloaded and
+the original target scope/profile restored. See
+`.data/validation-self-recovery-and-delta.json` for safe aggregate results.
+
+## Direct login-opening requests
+
+The reported Flipkart failure was a local declaration parser refusal, incorrectly
+classified as `target_transport_unavailable` (503). The Windows service was running;
+Linux Chromium process discovery did not diagnose that service. Direct human
+opening requests now accept an explicit host without requiring a testing verb.
+The reviewed Flipkart name maps only to `https://www.flipkart.com`, with no
+inferred hosts for other brands. Local refusals return
+`target_authorization_required` (403) and explain the actual prerequisite.
+All 42 JavaScript checks passed, including quoted/agent provenance rejection,
+wrong-origin aliases, multiple targets and explicit revocation. The managed
+Harness plugin was reloaded while preserving the Windows target browser.
+The requested Flipkart login URL was opened for human login; no target testing
+or credential submission was performed. Safe confirmation is in
+`.data/flipkart-login-opening-validation.json`.
+
+## Response observation, multipart receipts and automatic target login
+
+Historical logs contained 34 timeout failures in the first 2,138 completed request
+records inspected: 28 first-content timeouts, four idle timeouts, one worker-acquire
+timeout and one prompt-fill timeout. Several first-content records showed an
+existing user anchor but no associated response after native virtual rows changed.
+The logs do not establish the cause of every historical timeout. Two specific
+row-reuse failures were independently reproduced in Chromium before the fix:
+the old user node became the current prompt, or a connected current anchor was
+recycled for an older message. Both prevented response capture.
+
+The observer now revalidates exact prompt association, survives body replacement,
+and pulls its existing cumulative snapshot when callback delivery fails. Pulls
+are bounded and deduplicated by run/sequence. Neither busy controls nor unchanged
+snapshots extend a stalled request. An actual stall still expires with its phase
+and uncertain-delivery explanation, without resending the prompt.
+
+Multipart guards now retain observed completed receipt proof when the website
+collapses the source row, while requiring the exact latest native ACK and chat.
+They no longer scan the entire transcript between every part. Proven pre-Send
+activation failures can reconstruct once; uncertain activation cannot replay.
+Multipart rebases also replace the old transcript signature instead of comparing
+our own newly ingested messages against the pre-transfer history.
+
+After ordinary human website verification, the live check seeded a native lane,
+rebased 392,476 original characters through nine acknowledged parts, and recovered
+all six random objective/completed/finding/counterevidence/decision/pending facts
+exactly. The next request updated one fact and returned all six current values
+using incremental reuse, with no second transfer. The run took 112.60 seconds;
+the small continuation took 6.69 seconds. This demonstrates observed continuity,
+not perfect recall for arbitrary evidence or an expanded native context window.
+
+Authenticated Harness reads, comparisons, page captures and proposals now trigger
+the human login prerequisite automatically. The installed offline Harness check
+passed without an explicit model `login` call: it opened the disposable profile,
+observed anonymous 401, triggered the login/Resume wait through `compare`, then
+received authenticated 200 and anonymous 401. It also captured rich page evidence,
+explicitly enlarged a truncated capture, and retrieved an exact random marker
+beyond its preview. The nine model turns and eight tool calls completed in 19.50
+seconds. The human signal was simulated only for this disposable local account.
+
+The stricter association checks exposed a test-fixture error: its Edit→Send left
+the old textarea mounted instead of showing the submitted user message. The
+fixture now matches that native transition; all ten rejection-browser checks
+passed with exact prompt association retained.
+
+The final clean suite passed 410 Python checks (two remote opt-in tests deselected)
+in 353.60 seconds, all 41 JavaScript checks, and Ruff lint/format checks. Browser
+coverage includes recycled rows, lost anchors, body replacement, lost or hanging
+callbacks, virtual viewport recovery, genuine stalls, sequence deduplication,
+collapsed transfer sources, bad ACKs and pre-Send activation reconstruction.
+
+The live DeepSeek → installed WSL Harness → Windows target service/browser workflow
+also passed in 189.34 seconds with ten target tool calls and one simulated human
+login/Resume signal. It captured the anonymous baseline, authenticated comparison,
+rich page evidence, explicitly enlarged a truncated capture and retrieved the exact
+random tail marker. No external target or real account was tested by this fixture.
+
+Safe reports: `.data/context-transfer-live.json`,
+`.data/target-harness-offline.json`, `.data/target-harness-live.json` and
+`.data/validation-observer-recovery.json`. The original target scope and persistent
+profile were restored after the idle reload. Real target login and MFA remain
+human actions. These finite checks do not guarantee hours of upstream availability.
 
 ## Release 0.4.10: complete prompt entry and bounded recovery before Send
 

@@ -1,3 +1,6 @@
+import hashlib
+import re
+
 from fastapi import APIRouter, Request
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -41,6 +44,14 @@ async def website_search(body: SearchRequest, request: Request):
     )
     job = ChatRequest(messages=[Message(role="user", content=prompt)])
     job._website_search = True
+    # Search queries are independent append-only inputs, namespaced separately
+    # from the working chat. Without an owning Harness session stay stateless.
+    session = request.headers.get("x-deepbridge-session")
+    if session is not None:
+        if not re.fullmatch(r"[a-zA-Z0-9_.:-]{1,128}", session):
+            raise GatewayError("invalid_request_error", "Invalid search session metadata.", 400)
+        job._hybrid_session = hashlib.sha256(("search\0" + session).encode()).hexdigest()
+        job._hybrid_epoch = "search-v1"
     try:
         response = await chat(job, request)
     finally:
