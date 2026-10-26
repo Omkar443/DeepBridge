@@ -1,0 +1,112 @@
+// Offline integration: actual installed Harness + native skill/read tools.
+// Only model responses are synthetic; no real target or website is contacted.
+import assert from 'node:assert/strict';
+import {createServer} from 'node:http';
+import {spawn, spawnSync} from 'node:child_process';
+import {readFileSync, writeFileSync, mkdirSync, copyFileSync, symlinkSync,
+  mkdtempSync, rmSync} from 'node:fs';
+import {dirname, resolve, join, sep} from 'node:path';
+import {fileURLToPath} from 'node:url';
+
+const root=resolve(dirname(fileURLToPath(import.meta.url)),'..');
+const entry=process.env.SEEKBRIDGE_DSH_ENTRY;
+assert.ok(entry,'Set SEEKBRIDGE_DSH_ENTRY to the installed lib/bin.js');
+mkdirSync(join(root,'.tmp'),{recursive:true});
+const work=mkdtempSync(join(root,'.tmp/harness-skills-'));
+const managed=join(work,'managed');
+let calls=0, sawCatalog=false, sawMain=false, sawTopic=false, sawReference=false,
+  sawCustom=false, inputLimitExceeded=false;
+const packet=(delta,finish_reason=null)=>'data: '+JSON.stringify({
+  choices:[{index:0,delta,finish_reason}]})+'\n\n';
+const server=createServer(async(req,res)=>{
+  try {
+    let raw='';for await(const part of req) {raw+=part;if(raw.length>2000000) throw Error('oversize');}
+    const body=JSON.parse(raw || '{}');
+    if(req.url==='/internal/context-budget') {
+      res.writeHead(200,{'Content-Type':'application/json'});
+      res.end(JSON.stringify({fits:true,serialized_chars:raw.length,limit_chars:900000,
+        handoff_chars:900000,transport_timeout_ms:930000}));return;
+    }
+    if(req.url!=='/v1/chat/completions') {res.writeHead(404);res.end();return;}
+    if(!req.headers['x-deepbridge-session']) {
+      res.writeHead(200,{'Content-Type':'text/event-stream'});
+      res.end(packet({content:'Synthetic skills check'})+packet({},'stop')+'data: [DONE]\n\n');return;
+    }
+    const text=JSON.stringify(body.messages || []);
+    sawCatalog ||= text.includes('<available_skills>') && text.includes('web-security-audit');
+    const results=(body.messages || []).filter(row=>row.role==='tool').map(row=>row.content).join('\n');
+    sawMain ||= text.includes('Establish an evidence-based work queue');
+    sawTopic ||= results.includes('hunt-idor: Harness guide');
+    sawReference ||= results.includes('Crown Jewel Targets') && results.includes('IDOR');
+    sawCustom ||= results.includes('CUSTOM_PROJECT_SKILL_731');
+    inputLimitExceeded ||= raw.length>150000;
+    const queue=[
+      ['skill',{name:'web-security-audit'}],
+      ['skill',{name:'hunt-idor'}],
+      ['read',{file_path:join(managed,'skills/hunt-idor/references/source/part-001.md')}],
+      ['skill',{name:'local-export-check'}],
+    ];
+    const next=queue[calls++];
+    res.writeHead(200,{'Content-Type':'text/event-stream'});
+    if(next) res.end(packet({tool_calls:[{index:0,id:'skills_'+calls,type:'function',function:{
+      name:next[0],arguments:JSON.stringify(next[1])}}]})+packet({},'tool_calls')+'data: [DONE]\n\n');
+    else res.end(packet({content:'SKILLS_INTEGRATION_OK'})+packet({},'stop')+'data: [DONE]\n\n');
+  } catch(error) {res.writeHead(500);res.end(JSON.stringify({error:{code:'fixture_error'}}));}
+});
+let child, passed=false, report;
+try {
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  const port=server.address().port;
+  const patch=join(work,'patch.json');
+  const setup=spawnSync('python3',['-c',
+    'from pathlib import Path; from app.cli.deepbridge import full_history_presets,harness_overlay,parser; import sys; d=Path(sys.argv[1]); p=full_history_presets(d,Path(sys.argv[2]),int(sys.argv[3]),d/"projects"); a=parser().parse_args(["--relay-port",sys.argv[3]]); harness_overlay(Path(sys.argv[4]),a,900,p)',
+    managed,entry,String(port),patch],{cwd:root,encoding:'utf8'});
+  assert.equal(setup.status,0,setup.stderr);
+  const projectSkill=join(work,'.agents/skills/local-export-check');
+  mkdirSync(projectSkill,{recursive:true});
+  writeFileSync(join(projectSkill,'SKILL.md'),
+    '---\nname: local-export-check\ndescription: Project-local web export permission fixture.\n---\nCUSTOM_PROJECT_SKILL_731');
+  copyFileSync(join(root,'scripts/context_runner.mjs'),join(managed,'runner.mjs'));
+  symlinkSync(resolve(entry,'../../node_modules'),join(managed,'node_modules'),'dir');
+  const overlay=JSON.parse(readFileSync(patch,'utf8'));
+  // Match the Web app's ownership: the mounted standard preset owns discovery
+  // and the skill tool. A second base/headless tool would shadow that catalog.
+  for(const id of ['compaction-basic','command-compact','tool-result-pruner','headless-runner',
+                   'skill-filesystem','tool-skill'])
+    overlay.push({id,disabled:true});
+  overlay.push({insert:[
+    {id:'test-agent-presets',name:'@deepseek-ai/dsh-agent-presets',
+      config:overlay.find(row=>row.id==='agent-presets').config},
+    {id:'test-model-selection-settings',name:'@deepseek-ai/dsh-tool-subagent/model-selection-settings'},
+    {id:'context-test-runner',name:join(managed,'runner.mjs'),config:{
+      task:'Synthetic local web-audit skill loading check. Load web-security-audit, hunt-idor, its first source part, and local-export-check. Do not contact any target or run shell commands.',
+      reportPath:join(work,'events.json')}},
+  ]});
+  writeFileSync(patch,JSON.stringify(overlay));
+  child=spawn(process.execPath,[entry,'--profile','headless','--patch',patch,'Synthetic skills check'],{
+    cwd:work,env:{...process.env,SEEKBRIDGE_API_KEY:'synthetic-only',DSH_HOME:join(work,'dsh-home')},
+    stdio:['ignore','pipe','pipe'],
+  });
+  let stdout='',stderr='';
+  child.stdout.on('data',data=>stdout+=data);child.stderr.on('data',data=>stderr+=data);
+  const deadline=setTimeout(()=>child.kill('SIGTERM'),90000);
+  const code=await new Promise((resolve,reject)=>{child.once('error',reject);child.once('exit',resolve);});
+  clearTimeout(deadline);
+  const events=JSON.parse(readFileSync(join(work,'events.json'),'utf8'));
+  passed=code===0 && calls===5 && sawCatalog && sawMain && sawTopic && sawReference && sawCustom &&
+    !inputLimitExceeded && events.completed && events.readCalls===1 && stdout.includes('SKILLS_INTEGRATION_OK');
+  report={passed,model_requests:calls,native_catalog:sawCatalog,main_loaded:sawMain,
+    topic_loaded:sawTopic,exact_source_read:sawReference,project_skill_loaded:sawCustom,
+    bounded_prompt:!inputLimitExceeded,website_requests:0,target_requests:0,stderr_bytes:stderr.length};
+  if(!passed) writeFileSync(join(work,'diagnostic.log'),stderr);
+  console.log(JSON.stringify(report));
+} finally {
+  if(child?.exitCode===null) child.kill('SIGTERM');
+  await new Promise(resolve=>server.close(resolve));
+  // Keep failed evidence for diagnosis, clean successful synthetic state.
+  if(passed) {
+    assert.ok(resolve(work).startsWith(resolve(root,'.tmp')+sep));
+    rmSync(work,{recursive:true,force:true});
+  }
+}
+process.exitCode=passed?0:1;

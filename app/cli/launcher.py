@@ -206,6 +206,8 @@ def export_project(destination: Path) -> None:
         "deepbridge.py",
         "DEEPBRIDGE.md",
         "PROJECT_MEMORY.md",
+        "INSTALL.md",
+        "SKILLS.md",
         "TARGET_AUDITS.md",
         "RELIABILITY.md",
         "seekbridge.py",
@@ -228,7 +230,7 @@ def export_project(destination: Path) -> None:
     for directory in directories:
         for path in (ROOT / directory).rglob("*"):
             if path.is_file() and not path.is_symlink() and "__pycache__" not in path.parts:
-                if path.suffix in {
+                if path.name in {"LICENSE", "LICENSE-CONTENT", "NOTICE"} or path.suffix in {
                     ".py",
                     ".js",
                     ".mjs",
@@ -238,6 +240,7 @@ def export_project(destination: Path) -> None:
                     ".txt",
                     ".yml",
                     ".yaml",
+                    ".woff2",
                 }:
                     files.append(path)
     with zipfile.ZipFile(destination, "x", compression=zipfile.ZIP_DEFLATED) as archive:

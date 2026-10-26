@@ -1,5 +1,35 @@
 # Validation status — 2026-10-26
 
+## 0.5.1 — Modular, domain-scoped testing skills
+
+- 83 locally supplied Claude-BugHunter modules were imported with licenses,
+  attribution and exact-byte source receipts; four Harness web guides were added.
+  All 87 passed skill-creator validation and the actual installed SDK parser.
+- Forty-seven focused skill/CLI/launcher cases passed; all 62 JavaScript cases,
+  Ruff checks/formatting and dependency checks passed.
+- Native SDK discovery loaded seven representative guides, detected a new bundle
+  and read its edited body without a restart, with zero metadata warnings.
+- Installed Harness completed an offline five-request loop: native catalog,
+  web guide, IDOR adapter, exact source file and a project-local skill. No target
+  or website was contacted by that offline check. Its initial failed attempts
+  exposed a malformed YAML description and a test-only duplicate skill-tool mount;
+  both were corrected before the passing run. The normal Web app already scopes
+  skill tooling to the active preset.
+- Live ordinary-provider checks used only synthetic tasks: standalone reverse
+  engineering made zero skill calls and did not load the web workflow; fictional
+  web-audit planning made five skill calls and loaded the web guide. Both made
+  zero target or search calls. These checks exercise model selection, not a proof
+  of behavior for every future ambiguous prompt or every vulnerability class.
+- Imported historical techniques, report counts and citations are reference
+  claims, not independently revalidated target findings. The skill does not add
+  arbitrary browser/protocol capabilities or change target authorization.
+
+The two-hour gate below belongs to release 0.5.0. It has not been relabelled as
+a new sustained run of the skill integration. See SKILLS.md for extension and
+activation boundaries.
+
+## 0.5.0 — Stability release
+
 Release 0.5.0 is activated. S01–S15, S17/S18 and follow-on features 2–4
 are loaded in the Windows gateway and installed Harness. S16 passed the measured
 two-hour gate. Ordinary live checks passed after activation: a gateway restart

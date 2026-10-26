@@ -1,1 +1,5 @@
 * text=auto eol=lf
+# Imported source parts are an exact-byte reference archive with SHA256 receipts.
+harness/skills/**/references/source/*.md -text -whitespace
+harness/skills/_sources/** -whitespace
+harness/skills/**/references/resources/** -whitespace

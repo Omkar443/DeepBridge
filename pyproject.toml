@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "deepseek-ui-gateway"
-version = "0.5.0"
+version = "0.5.1"
 description = "Local OpenAI-compatible gateway over ordinary authenticated browser UI"
 requires-python = ">=3.11"
 dependencies = [
@@ -36,7 +36,13 @@ markers = ["integration: explicitly enabled authenticated remote tests", "browse
 [tool.ruff]
 target-version = "py311"
 line-length = 100
-extend-exclude = [".tmp", ".data", ".debug", "pytest-cache-files-*"]
+extend-exclude = [
+  ".tmp", ".data", ".debug", "pytest-cache-files-*",
+  # Retain upstream reference examples/receipts; do not reformat their payloads.
+  "harness/skills/*/references/resources/**",
+  "harness/skills/*/references/source/**",
+  "harness/skills/_sources/**",
+]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP", "ASYNC"]

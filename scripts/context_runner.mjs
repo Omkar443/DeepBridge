@@ -35,6 +35,11 @@ export function apply(ctx, config) {
       searchCalls: events.filter(e => e.type === 'tool/call' && e.data.name === 'web_search').length,
       readCalls: events.filter(e => e.type === 'tool/call' && e.data.name === 'read').length,
       targetCalls: events.filter(e => e.type === 'tool/call' && e.data.name === 'target_browser').length,
+      skillCalls: config.recordSkills ? events.filter(e => e.type === 'tool/call' && e.data.name === 'skill').length : undefined,
+      loadedSkills: config.recordSkills ? events.filter(e => e.type === 'tool/result')
+        .flatMap(e => [...JSON.stringify(e).matchAll(/<skill_content name=\\?"([a-z0-9-]+)\\?"/g)].map(match=>match[1])) : undefined,
+      webAuditLoaded: config.recordSkills ? events.some(e => e.type === 'tool/result' &&
+        JSON.stringify(e).includes('Establish an evidence-based work queue')) : undefined,
       maximumParallelCalls: Math.max(0, ...events.filter(e => e.type === 'assistant/message')
         .map(e => e.data.message.content.filter(b => b.type === 'tool-call').length)),
       progressNotes: config.recordProgress ? events.filter(e => e.type === 'assistant/message')

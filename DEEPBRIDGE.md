@@ -72,6 +72,19 @@ dialog or `Login complete account-a`. Up to four profiles can be open. Role
 labels describe intended identity; actual evidence establishes access. See
 [TARGET_AUDITS.md](TARGET_AUDITS.md) for policy, comparisons and evidence.
 
+## Testing skills
+
+```bash
+deepbridge --skills-list
+deepbridge --skills-check
+deepbridge --skill-new export-permissions --skill-description "Test web export ownership."
+```
+
+Web-audit skills apply only to active web/API testing, not standalone reverse
+engineering or unrelated tasks. The new-skill command creates a project-local
+bundle and prints its editable path; existing skills are preserved. See
+[SKILLS.md](SKILLS.md) for the library, on-demand references and custom domains.
+
 ## Standalone gateway
 
 In PowerShell:

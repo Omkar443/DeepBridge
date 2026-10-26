@@ -1,0 +1,937 @@
+{
+  "schema": 1,
+  "source": "elementalsouls/Claude-BugHunter",
+  "skills": [
+    {
+      "name": "apk-redteam-pipeline",
+      "source_path": "skills/apk-redteam-pipeline/SKILL.md",
+      "source_sha256": "402c191f641f4ba06cdc05201ee9df49d329b259e547b038a25ce3bbeafc862b",
+      "source_bytes": 17754,
+      "parts": [
+        "references/source/part-001.md",
+        "references/source/part-002.md"
+      ],
+      "domain": "mobile"
+    },
+    {
+      "name": "bb-local-toolkit",
+      "source_path": "skills/bb-local-toolkit/SKILL.md",
+      "source_sha256": "f85ddbd6ddca6e4e884a3dc923c7f2eda215659bc19e0793c75da9f20f14c7fe",
+      "source_bytes": 74808,
+      "parts": [
+        "references/source/part-001.md",
+        "references/source/part-002.md",
+        "references/source/part-003.md",
+        "references/source/part-004.md",
+        "references/source/part-005.md",
+        "references/source/part-006.md",
+        "references/source/part-007.md"
+      ],
+      "domain": "audit-support"
+    },
+    {
+      "name": "bb-methodology",
+      "source_path": "skills/bb-methodology/SKILL.md",
+      "source_sha256": "687af8873d8300652b7563320f45f7337138b5359eb77318f2031a0cbcce138c",
+      "source_bytes": 29608,
+      "parts": [
+        "references/source/part-001.md",
+        "references/source/part-002.md",
+        "references/source/part-003.md"
+      ],
+      "domain": "audit-support"
+    },
+    {
+      "name": "bug-bounty",
+      "source_path": "skills/bug-bounty/SKILL.md",
+      "source_sha256": "585e1f621a21bf003a7547959c5979ecaead357558b36f6c1407fd1215b2a140",
+      "source_bytes": 77966,
+      "parts": [
+        "references/source/part-001.md",
+        "references/source/part-002.md",
+        "references/source/part-003.md",
+        "references/source/part-004.md",
+        "references/source/part-005.md",
+        "references/source/part-006.md",
+        "references/source/part-007.md"
+      ],
+      "domain": "audit-support"
+    },
+    {
+      "name": "bugcrowd-reporting",
+      "source_path": "skills/bugcrowd-reporting/SKILL.md",
+      "source_sha256": "4db20c5b8a67d97849207627c3f01919c74574121fec5be4edf205ed78e165a3",
+      "source_bytes": 23149,
+      "parts": [
+        "references/source/part-001.md",
+        "references/source/part-002.md"
+      ],
+      "domain": "audit-support"
+    },
+    {
+      "name": "cloud-iam-deep",
+      "source_path": "skills/cloud-iam-deep/SKILL.md",
+      "source_sha256": "d495d06f40392ac410fadd40e35b0a3acbe921aba99a0a9946ed5b26abc64ea9",
+      "source_bytes": 25564,
+      "parts": [
+        "references/source/part-001.md",
+        "references/source/part-002.md",
+        "references/source/part-003.md"
+      ],
+      "domain": "infrastructure"
+    },
+    {
+      "name": "enterprise-vpn-attack",
+      "source_path": "skills/enterprise-vpn-attack/SKILL.md",
+      "source_sha256": "3efcc1022cf260a396dc3eba60808a6035ff5756fa2628a4dbfbe939eec5ead5",
+      "source_bytes": 17269,
+      "parts": [
+        "references/source/part-001.md",
+        "references/source/part-002.md"
+      ],
+      "domain": "infrastructure"
+    },
+    {
+      "name": "evidence-hygiene",
+      "source_path": "skills/evidence-hygiene/SKILL.md",
+      "source_sha256": "1200f715875c0d773e4d2e00691b92f06deb676e8ca7dafac0b8be19c168380c",
+      "source_bytes": 18543,
+      "parts": [
+        "references/source/part-001.md",
+        "references/source/part-002.md"
+      ],
+      "domain": "audit-support"
+    },
+    {
+      "name": "hunt-api-misconfig",
+      "source_path": "skills/hunt-api-misconfig/SKILL.md",
+      "source_sha256": "d27a00337ac1c708ddd7540e8425d6131c61af27cc964f4de3bf845372b6a8cd",
+      "source_bytes": 17969,
+      "parts": [
+        "references/source/part-001.md",
+        "references/source/part-002.md"
+      ],
+      "domain": "web"
+    },
+    {
+      "name": "hunt-aspnet",
+      "source_path": "skills/hunt-aspnet/SKILL.md",
+      "source_sha256": "1606594f88ee4e178ab61ece133e83c53db64733da838aa7bc016c9daa5f9755",
+      "source_bytes": 19858,
+      "parts": [
+        "references/source/part-001.md",
+        "references/source/part-002.md"
+      ],
+      "domain": "web"
+    },
+    {
+      "name": "hunt-ato",
+      "source_path": "skills/hunt-ato/SKILL.md",
+      "source_sha256": "f2afcab5682c117c77259b1ead3eb746aeefaa70c07c019b581b79ede09c7596",
+      "source_bytes": 13581,
+      "parts": [
+        "references/source/part-001.md",
+        "references/source/part-002.md"
+      ],
+      "domain": "web"
+    },
+    {
+      "name": "hunt-auth-bypass",
+      "source_path": "skills/hunt-auth-bypass/SKILL.md",
+      "source_sha256": "7d8c2a013969817ceb337ecdb6afd04564727cfb0d9f2c2c86d5141020638e14",
+      "source_bytes": 32855,
+      "parts": [
+        "references/source/part-001.md",
+        "references/source/part-002.md",
+        "references/source/part-003.md",
+        "references/source/part-004.md"
+      ],
+      "domain": "web"
+    },
+    {
+      "name": "hunt-brute-force",
+      "source_path": "skills/hunt-brute-force/SKILL.md",
+      "source_sha256": "cca90153a3154dc7b188addb2ec3da804cea91f0d619fb9e17e289dcd3c4b1ce",
+      "source_bytes": 17766,
+      "parts": [
+        "references/source/part-001.md",
+        "references/source/part-002.md"
+      ],
+      "domain": "web"
+    },
+    {
+      "name": "hunt-business-logic",
+      "source_path": "skills/hunt-business-logic/SKILL.md",
+      "source_sha256": "c498fee1e663deeebed2332ba9248cadee782b7f65e2b61089623b02fca1ce89",
+      "source_bytes": 17527,
+      "parts": [
+        "references/source/part-001.md",
+        "references/source/part-002.md"
+      ],
+      "domain": "web"
+    },
+    {
+      "name": "hunt-cache-poison",
+      "source_path": "skills/hunt-cache-poison/SKILL.md",
+      "source_sha256": "a64dea2f7b69bcfbc6d03c21ca8fa0ddf78bc481ecc6531c9f6064737879f25d",
+      "source_bytes": 23120,
+      "parts": [
+        "references/source/part-001.md",
+        "references/source/part-002.md"
+      ],
+      "domain": "web"
+    },
+    {
+      "name": "hunt-captcha-bypass",
+      "source_path": "skills/hunt-captcha-bypass/SKILL.md",
+      "source_sha256": "41faee06c8c8db7f2f509d7f5d169b82b7bb32588064aa192f7369c88a2c0bde",
+      "source_bytes": 6168,
+      "parts": [
+        "references/source/part-001.md"
+      ],
+      "domain": "web"
+    },
+    {
+      "name": "hunt-cicd",
+      "source_path": "skills/hunt-cicd/SKILL.md",
+      "source_sha256": "4645e37a7695a36610ae3e86d8fc3f57b45fb8a56832aac7006cece481931bc2",
+      "source_bytes": 18085,
+      "parts": [
+        "references/source/part-001.md",
+        "references/source/part-002.md"
+      ],
+      "domain": "infrastructure"
+    },
+    {
+      "name": "hunt-clickjacking",
+      "source_path": "skills/hunt-clickjacking/SKILL.md",
+      "source_sha256": "4d47fdcec28fcce2e01ec9c3097cd7d1d2eda21d212ad13a2ceff770370cd939",
+      "source_bytes": 4225,
+      "parts": [
+        "references/source/part-001.md"
+      ],
+      "domain": "web"
+    },
+    {
+      "name": "hunt-cloud-misconfig",
+      "source_path": "skills/hunt-cloud-misconfig/SKILL.md",
+      "source_sha256": "dff86dce91a6b5fa95b404cd025a16a5f5d94a1c992bfc275122530cb3b1b54e",
+      "source_bytes": 12806,
+      "parts": [
+        "references/source/part-001.md",
+        "references/source/part-002.md"
+      ],
+      "domain": "infrastructure"
+    },
+    {
+      "name": "hunt-cors",
+      "source_path": "skills/hunt-cors/SKILL.md",
+      "source_sha256": "00e0e9e866db6729eaf67361d3194be684b2712ea6f74b9701042beff4677f57",
+      "source_bytes": 14661,
+      "parts": [
+        "references/source/part-001.md",
+        "references/source/part-002.md"
+      ],
+      "domain": "web"
+    },
+    {
+      "name": "hunt-csrf",
+      "source_path": "skills/hunt-csrf/SKILL.md",
+      "source_sha256": "d311dce06a0715587abb25f7a28d946111b55d8439697d75e047f8a5a3cd3e79",
+      "source_bytes": 26748,
+      "parts": [
+        "references/source/part-001.md",
+        "references/source/part-002.md",
+        "references/source/part-003.md"
+      ],
+      "domain": "web"
+    },
+    {
+      "name": "hunt-deserialization",
+      "source_path": "skills/hunt-deserialization/SKILL.md",
+      "source_sha256": "4c30e08e46bc5721b12a7d92e237060c0ea440581f3295bc0912b28230ff168b",
+      "source_bytes": 6118,
+      "parts": [
+        "references/source/part-001.md"
+      ],
+      "domain": "web"
+    },
+    {
+      "name": "hunt-dispatch",
+      "source_path": "skills/hunt-dispatch/SKILL.md",
+      "source_sha256": "b582c50d9f36d78d97a5d7eda3d70134e8c03ebfa968afd7119eb4ea476ae5c1",
+      "source_bytes": 17682,
+      "parts": [
+        "references/source/part-001.md",
+        "references/source/part-002.md"
+      ],
+      "domain": "web"
+    },
+    {
+      "name": "hunt-dom",
+      "source_path": "skills/hunt-dom/SKILL.md",
+      "source_sha256": "c3f6bdc38bdfc1304d0b2d5ecd3456f6e4a391941d0dad1346d875600cdc9f49",
+      "source_bytes": 17043,
+      "parts": [
+        "references/source/part-001.md",
+        "references/source/part-002.md"
+      ],
+      "domain": "web"
+    },
+    {
+      "name": "hunt-exceptional-conditions",
+      "source_path": "skills/hunt-exceptional-conditions/SKILL.md",
+      "source_sha256": "dceb38f2a35b862989cf737068835e08da7b847a11989a7cf2998fb78e70bfd9",
+      "source_bytes": 3160,
+      "parts": [
+        "references/source/part-001.md"
+      ],
+      "domain": "web"
+    },
+    {
+      "name": "hunt-file-upload",
+      "source_path": "skills/hunt-file-upload/SKILL.md",
+      "source_sha256": "2ce6b6bd65376b22d9145997c4639edcc8b8033f646957e3e2c4b915e42eb52c",
+      "source_bytes": 7963,
+      "parts": [
+        "references/source/part-001.md"
+      ],
+      "domain": "web"
+    },
+    {
+      "name": "hunt-fintech-graphql",
+      "source_path": "skills/hunt-fintech-graphql/SKILL.md",
+      "source_sha256": "9e3bb181f1cd9f772a9c8595c3e00b98c46c1401011add3338de9b6a0667e24c",
+      "source_bytes": 14071,
+      "parts": [
+        "references/source/part-001.md",
+        "references/source/part-002.md"
+      ],
+      "domain": "web"
+    },
+    {
+      "name": "hunt-forgot-password",
+      "source_path": "skills/hunt-forgot-password/SKILL.md",
+      "source_sha256": "b484286559f091f3dc8cab21a43e47f4d7fbe00382f5bade799fb40c7101fb1e",
+      "source_bytes": 5805,
+      "parts": [
+        "references/source/part-001.md"
+      ],
+      "domain": "web"
+    },
+    {
+      "name": "hunt-graphql",
+      "source_path": "skills/hunt-graphql/SKILL.md",
+      "source_sha256": "5a2d5080566449b85f3e4e7d5a73d9a7465f126ae688ed7dafe9186cb30cb5ca",
+      "source_bytes": 20616,
+      "parts": [
+        "references/source/part-001.md",
+        "references/source/part-002.md"
+      ],
+      "domain": "web"
+    },
+    {
+      "name": "hunt-grpc",
+      "source_path": "skills/hunt-grpc/SKILL.md",
+      "source_sha256": "e14cb7a2824064bf8292a271c5fb0a2e7866d3b4caa2562a0a4da30135bf032c",
+      "source_bytes": 17266,
+      "parts": [
+        "references/source/part-001.md",
+        "references/source/part-002.md"
+      ],
+      "domain": "web"
+    },
+    {
+      "name": "hunt-host-header",
+      "source_path": "skills/hunt-host-header/SKILL.md",
+      "source_sha256": "ef6054768ad32a55d094884acaaa02b4bbe7d2efd811f64076bf38ff6defb8d1",
+      "source_bytes": 14101,
+      "parts": [
+        "references/source/part-001.md",
+        "references/source/part-002.md"
+      ],
+      "domain": "web"
+    },
+    {
+      "name": "hunt-html-injection",
+      "source_path": "skills/hunt-html-injection/SKILL.md",
+      "source_sha256": "5fe67c0256124d39821d1d63eb45b8a6c0ca20ca2018c5aba7ead72b343ea51e",
+      "source_bytes": 4421,
+      "parts": [
+        "references/source/part-001.md"
+      ],
+      "domain": "web"
+    },
+    {
+      "name": "hunt-http-smuggling",
+      "source_path": "skills/hunt-http-smuggling/SKILL.md",
+      "source_sha256": "9ebd33dbdd534d08df689a4b7fd8a8dcef770d6d0358c0cf22252d2a8cf2da45",
+      "source_bytes": 7501,
+      "parts": [
+        "references/source/part-001.md"
+      ],
+      "domain": "web"
+    },
+    {
+      "name": "hunt-idor",
+      "source_path": "skills/hunt-idor/SKILL.md",
+      "source_sha256": "c264f8d251a21c88b127bfa831acd819e7363ec1b138bcecbf226dc98b74ed3e",
+      "source_bytes": 21457,
+      "parts": [
+        "references/source/part-001.md",
+        "references/source/part-002.md"
+      ],
+      "domain": "web"
+    },
+    {
+      "name": "hunt-jwt-crypto",
+      "source_path": "skills/hunt-jwt-crypto/SKILL.md",
+      "source_sha256": "8ecbc4b840be4e814e600bd0d6b22aac179d5085a6ac8dc38aba238972deee51",
+      "source_bytes": 9173,
+      "parts": [
+        "references/source/part-001.md"
+      ],
+      "domain": "web"
+    },
+    {
+      "name": "hunt-k8s",
+      "source_path": "skills/hunt-k8s/SKILL.md",
+      "source_sha256": "4598198a99ed4443603282d8ce2c1dabb382573ac23ac64aab029edbe921148f",
+      "source_bytes": 20147,
+      "parts": [
+        "references/source/part-001.md",
+        "references/source/part-002.md"
+      ],
+      "domain": "infrastructure"
+    },
+    {
+      "name": "hunt-laravel",
+      "source_path": "skills/hunt-laravel/SKILL.md",
+      "source_sha256": "176725dc473a60e33d2d3b7614f634ee58544b6e5e96ec3b47cf1334a824bf3e",
+      "source_bytes": 8111,
+      "parts": [
+        "references/source/part-001.md"
+      ],
+      "domain": "web"
+    },
+    {
+      "name": "hunt-ldap",
+      "source_path": "skills/hunt-ldap/SKILL.md",
+      "source_sha256": "ae7a9fbd3a12ced888f36efc83b3b5cc16a219825a664a84b60c429bc4487a93",
+      "source_bytes": 15346,
+      "parts": [
+        "references/source/part-001.md",
+        "references/source/part-002.md"
+      ],
+      "domain": "web"
+    },
+    {
+      "name": "hunt-lfi",
+      "source_path": "skills/hunt-lfi/SKILL.md",
+      "source_sha256": "ccc93c6c750c37d941af16556ec3fa6d29ee5e71fa9ccf96aa29ab9f8be1251c",
+      "source_bytes": 16865,
+      "parts": [
+        "references/source/part-001.md",
+        "references/source/part-002.md"
+      ],
+      "domain": "web"
+    },
+    {
+      "name": "hunt-llm-ai",
+      "source_path": "skills/hunt-llm-ai/SKILL.md",
+      "source_sha256": "44968fc1b2ff3210e481aafbdf7f160d9a1fcbcce995df1edf0329cbff9b7658",
+      "source_bytes": 16143,
+      "parts": [
+        "references/source/part-001.md",
+        "references/source/part-002.md"
+      ],
+      "domain": "web"
+    },
+    {
+      "name": "hunt-mfa-bypass",
+      "source_path": "skills/hunt-mfa-bypass/SKILL.md",
+      "source_sha256": "453126b12df075d941f5a39552d4b17b623aaa692fe3d87442dae104384aafed",
+      "source_bytes": 8809,
+      "parts": [
+        "references/source/part-001.md"
+      ],
+      "domain": "web"
+    },
+    {
+      "name": "hunt-misc",
+      "source_path": "skills/hunt-misc/SKILL.md",
+      "source_sha256": "1da165c46da0cb8c2ef9d4e110cb6b876081619b7d96acad43ff96850d2a029e",
+      "source_bytes": 23689,
+      "parts": [
+        "references/source/part-001.md",
+        "references/source/part-002.md",
+        "references/source/part-003.md"
+      ],
+      "domain": "web"
+    },
+    {
+      "name": "hunt-nextjs",
+      "source_path": "skills/hunt-nextjs/SKILL.md",
+      "source_sha256": "b2090dbf732788d6eefa0556c99fb2ad3dc0b86b13f3cd7b8a88c55285bd8179",
+      "source_bytes": 10696,
+      "parts": [
+        "references/source/part-001.md"
+      ],
+      "domain": "web"
+    },
+    {
+      "name": "hunt-nodejs",
+      "source_path": "skills/hunt-nodejs/SKILL.md",
+      "source_sha256": "5a10ab815e5c5949e59d0f997c358a8a4f3c6e2ca6b3145942ab701f8c98608c",
+      "source_bytes": 8013,
+      "parts": [
+        "references/source/part-001.md"
+      ],
+      "domain": "web"
+    },
+    {
+      "name": "hunt-nosqli",
+      "source_path": "skills/hunt-nosqli/SKILL.md",
+      "source_sha256": "6df5885eb5095adcaab95f54b88a919a0d7300e81d244b284a10a3d76a2c578f",
+      "source_bytes": 5631,
+      "parts": [
+        "references/source/part-001.md"
+      ],
+      "domain": "web"
+    },
+    {
+      "name": "hunt-ntlm-info",
+      "source_path": "skills/hunt-ntlm-info/SKILL.md",
+      "source_sha256": "2ebe0e8acfc301a4986ac508cc5e032727e01f0246dff1df8b2073dcae2ea86f",
+      "source_bytes": 16826,
+      "parts": [
+        "references/source/part-001.md",
+        "references/source/part-002.md"
+      ],
+      "domain": "web"
+    },
+    {
+      "name": "hunt-oauth",
+      "source_path": "skills/hunt-oauth/SKILL.md",
+      "source_sha256": "05ef8cb632293ab8e0ae0399a7e5b08587e2645e778eb51377573cb4023de685",
+      "source_bytes": 28785,
+      "parts": [
+        "references/source/part-001.md",
+        "references/source/part-002.md",
+        "references/source/part-003.md"
+      ],
+      "domain": "web"
+    },
+    {
+      "name": "hunt-open-redirect",
+      "source_path": "skills/hunt-open-redirect/SKILL.md",
+      "source_sha256": "eda49dc99c2775bf034a5f7d3b4b187061bc8a38d76e92ca3a598592fe1ad5ad",
+      "source_bytes": 5735,
+      "parts": [
+        "references/source/part-001.md"
+      ],
+      "domain": "web"
+    },
+    {
+      "name": "hunt-race-condition",
+      "source_path": "skills/hunt-race-condition/SKILL.md",
+      "source_sha256": "783248a920928a4aaa981c268be436af91a7d6251a29730d729a4f678f83c768",
+      "source_bytes": 35437,
+      "parts": [
+        "references/source/part-001.md",
+        "references/source/part-002.md",
+        "references/source/part-003.md",
+        "references/source/part-004.md"
+      ],
+      "domain": "web"
+    },
+    {
+      "name": "hunt-rag-vector",
+      "source_path": "skills/hunt-rag-vector/SKILL.md",
+      "source_sha256": "979b5530e0b7f99820a45d09e270ab02a0b373c5edad44981a5d7c9d1ec4ff07",
+      "source_bytes": 10282,
+      "parts": [
+        "references/source/part-001.md"
+      ],
+      "domain": "web"
+    },
+    {
+      "name": "hunt-rce",
+      "source_path": "skills/hunt-rce/SKILL.md",
+      "source_sha256": "86246654cdbafbadf622e3d3a387f587512412df6e83f13a16db443223601140",
+      "source_bytes": 30296,
+      "parts": [
+        "references/source/part-001.md",
+        "references/source/part-002.md",
+        "references/source/part-003.md"
+      ],
+      "domain": "web"
+    },
+    {
+      "name": "hunt-saml",
+      "source_path": "skills/hunt-saml/SKILL.md",
+      "source_sha256": "37070e08eb1d451408420c76a35cec184b4e9387a404dd512a8a0b7557641f32",
+      "source_bytes": 6831,
+      "parts": [
+        "references/source/part-001.md"
+      ],
+      "domain": "web"
+    },
+    {
+      "name": "hunt-session",
+      "source_path": "skills/hunt-session/SKILL.md",
+      "source_sha256": "d7e1a5c418d8f86180d9e242c9e5e2fd186efe61b3633c68f914160586968ecc",
+      "source_bytes": 19857,
+      "parts": [
+        "references/source/part-001.md",
+        "references/source/part-002.md"
+      ],
+      "domain": "web"
+    },
+    {
+      "name": "hunt-shadow-api",
+      "source_path": "skills/hunt-shadow-api/SKILL.md",
+      "source_sha256": "05567a1fe7b58e95d28e0b5c5a2ca74372d4a1e7e1710ec872c51f30214bdcbc",
+      "source_bytes": 8387,
+      "parts": [
+        "references/source/part-001.md"
+      ],
+      "domain": "web"
+    },
+    {
+      "name": "hunt-sharepoint",
+      "source_path": "skills/hunt-sharepoint/SKILL.md",
+      "source_sha256": "6c9a1741da8b328176c42c5673dc54e7dd2ae61dc414dbb40eb7ebad7b253a98",
+      "source_bytes": 32346,
+      "parts": [
+        "references/source/part-001.md",
+        "references/source/part-002.md",
+        "references/source/part-003.md",
+        "references/source/part-004.md"
+      ],
+      "domain": "web"
+    },
+    {
+      "name": "hunt-source-leak",
+      "source_path": "skills/hunt-source-leak/SKILL.md",
+      "source_sha256": "ab5146c6af333082fec036b3085838cd5beaa4d45dbd3b6e15791e0a85ea0e03",
+      "source_bytes": 10489,
+      "parts": [
+        "references/source/part-001.md"
+      ],
+      "domain": "web"
+    },
+    {
+      "name": "hunt-spa-api",
+      "source_path": "skills/hunt-spa-api/SKILL.md",
+      "source_sha256": "6b37e5dde646cb603738915b39768e88685b8dd1aa53a4b7c5e04dfa491713f4",
+      "source_bytes": 9006,
+      "parts": [
+        "references/source/part-001.md"
+      ],
+      "domain": "web"
+    },
+    {
+      "name": "hunt-springboot",
+      "source_path": "skills/hunt-springboot/SKILL.md",
+      "source_sha256": "4602c5718f7a452f064b934d7f227b060e3767e9b6039f36aa10460291b61eeb",
+      "source_bytes": 10519,
+      "parts": [
+        "references/source/part-001.md"
+      ],
+      "domain": "web"
+    },
+    {
+      "name": "hunt-sqli",
+      "source_path": "skills/hunt-sqli/SKILL.md",
+      "source_sha256": "fc5627c37b1028172413285c322c76d1105ebffbbb5af4e0ca0eaa81811fd7c0",
+      "source_bytes": 22173,
+      "parts": [
+        "references/source/part-001.md",
+        "references/source/part-002.md"
+      ],
+      "domain": "web"
+    },
+    {
+      "name": "hunt-ssrf",
+      "source_path": "skills/hunt-ssrf/SKILL.md",
+      "source_sha256": "e9723e4a78a3a2113efd88b0d49df02f9dded113569964d5b1b6aa2f592df058",
+      "source_bytes": 27455,
+      "parts": [
+        "references/source/part-001.md",
+        "references/source/part-002.md",
+        "references/source/part-003.md"
+      ],
+      "domain": "web"
+    },
+    {
+      "name": "hunt-ssti",
+      "source_path": "skills/hunt-ssti/SKILL.md",
+      "source_sha256": "edab65afe43abcd2d0d19f7dde29c91f54fbd8720f66e9161a58a4552f1092af",
+      "source_bytes": 8303,
+      "parts": [
+        "references/source/part-001.md"
+      ],
+      "domain": "web"
+    },
+    {
+      "name": "hunt-subdomain",
+      "source_path": "skills/hunt-subdomain/SKILL.md",
+      "source_sha256": "aac68521ad4a90fa5a21777f2c1c3ac05a1dfc080e066e88b0ce42571f174ca3",
+      "source_bytes": 25030,
+      "parts": [
+        "references/source/part-001.md",
+        "references/source/part-002.md",
+        "references/source/part-003.md"
+      ],
+      "domain": "web"
+    },
+    {
+      "name": "hunt-tls-network",
+      "source_path": "skills/hunt-tls-network/SKILL.md",
+      "source_sha256": "0c27faca993c6e83dcaad9a38cc8d95055c5599c7d6e19e642587cf4627f11f0",
+      "source_bytes": 20348,
+      "parts": [
+        "references/source/part-001.md",
+        "references/source/part-002.md"
+      ],
+      "domain": "web"
+    },
+    {
+      "name": "hunt-websocket",
+      "source_path": "skills/hunt-websocket/SKILL.md",
+      "source_sha256": "11f68926ffab55ecf91f1027280cb6e16864432b62ba079973e11bca0d3dffc1",
+      "source_bytes": 18656,
+      "parts": [
+        "references/source/part-001.md",
+        "references/source/part-002.md"
+      ],
+      "domain": "web"
+    },
+    {
+      "name": "hunt-xss",
+      "source_path": "skills/hunt-xss/SKILL.md",
+      "source_sha256": "fad790ac05164299eff8f2206160d23b79d2508ac930721e3d8835d746443714",
+      "source_bytes": 29647,
+      "parts": [
+        "references/source/part-001.md",
+        "references/source/part-002.md",
+        "references/source/part-003.md"
+      ],
+      "domain": "web"
+    },
+    {
+      "name": "hunt-xxe",
+      "source_path": "skills/hunt-xxe/SKILL.md",
+      "source_sha256": "a74b466dfb2220787cd61c65860fa50c914b77c30151f04e63284a565c269069",
+      "source_bytes": 23779,
+      "parts": [
+        "references/source/part-001.md",
+        "references/source/part-002.md"
+      ],
+      "domain": "web"
+    },
+    {
+      "name": "ios-redteam-pipeline",
+      "source_path": "skills/ios-redteam-pipeline/SKILL.md",
+      "source_sha256": "714000c0b2891922fbbd6126a3110defe4fd9e1c405b5ebe0fe1685ecea169fe",
+      "source_bytes": 14687,
+      "parts": [
+        "references/source/part-001.md",
+        "references/source/part-002.md"
+      ],
+      "domain": "mobile"
+    },
+    {
+      "name": "m365-entra-attack",
+      "source_path": "skills/m365-entra-attack/SKILL.md",
+      "source_sha256": "8b76a543adc6972925639cda19699f7c5b0c2f1d5d03411aaf81115df6d759ce",
+      "source_bytes": 23078,
+      "parts": [
+        "references/source/part-001.md",
+        "references/source/part-002.md"
+      ],
+      "domain": "infrastructure"
+    },
+    {
+      "name": "meme-coin-audit",
+      "source_path": "skills/meme-coin-audit/SKILL.md",
+      "source_sha256": "e73eeb86751ac4578456e2058373cd02e812adcbbaec745c6733c78c2e147055",
+      "source_bytes": 15014,
+      "parts": [
+        "references/source/part-001.md",
+        "references/source/part-002.md"
+      ],
+      "domain": "web3"
+    },
+    {
+      "name": "mid-engagement-ir-detection",
+      "source_path": "skills/mid-engagement-ir-detection/SKILL.md",
+      "source_sha256": "50179c536601c05b98979e19c9b84132f85930820f77bc600991889f0db9b9f4",
+      "source_bytes": 17481,
+      "parts": [
+        "references/source/part-001.md",
+        "references/source/part-002.md"
+      ],
+      "domain": "infrastructure"
+    },
+    {
+      "name": "offensive-osint",
+      "source_path": "skills/offensive-osint/SKILL.md",
+      "source_sha256": "2e0c2e55b604b3d51f79d135d9878c45dee0ca810abde53964ad8337d0a92a5b",
+      "source_bytes": 34038,
+      "parts": [
+        "references/source/part-001.md",
+        "references/source/part-002.md",
+        "references/source/part-003.md",
+        "references/source/part-004.md"
+      ],
+      "domain": "osint"
+    },
+    {
+      "name": "okta-attack",
+      "source_path": "skills/okta-attack/SKILL.md",
+      "source_sha256": "f52a55aca18604292d588fe5144bf1c5fed31e3c084c07cf9c15d90be3d3e589",
+      "source_bytes": 24192,
+      "parts": [
+        "references/source/part-001.md",
+        "references/source/part-002.md",
+        "references/source/part-003.md"
+      ],
+      "domain": "infrastructure"
+    },
+    {
+      "name": "osint-methodology",
+      "source_path": "skills/osint-methodology/SKILL.md",
+      "source_sha256": "25251981686958b145d475d2b225ce65a3d162642035c3b7f012b85f39db0f27",
+      "source_bytes": 95155,
+      "parts": [
+        "references/source/part-001.md",
+        "references/source/part-002.md",
+        "references/source/part-003.md",
+        "references/source/part-004.md",
+        "references/source/part-005.md",
+        "references/source/part-006.md",
+        "references/source/part-007.md",
+        "references/source/part-008.md",
+        "references/source/part-009.md"
+      ],
+      "domain": "osint"
+    },
+    {
+      "name": "recon-scope-triage",
+      "source_path": "skills/recon-scope-triage/SKILL.md",
+      "source_sha256": "83bd4e07fb5797e60d309ed694e5a5aaf94052ff49261252b3f2aec952dbaa2e",
+      "source_bytes": 7509,
+      "parts": [
+        "references/source/part-001.md"
+      ],
+      "domain": "audit-support"
+    },
+    {
+      "name": "redteam-mindset",
+      "source_path": "skills/redteam-mindset/SKILL.md",
+      "source_sha256": "bbf42293aedfa03b65cb87d27ec16b811f7acf3d251191db0911e49a2f78dd45",
+      "source_bytes": 28070,
+      "parts": [
+        "references/source/part-001.md",
+        "references/source/part-002.md",
+        "references/source/part-003.md"
+      ],
+      "domain": "audit-support"
+    },
+    {
+      "name": "redteam-report-template",
+      "source_path": "skills/redteam-report-template/SKILL.md",
+      "source_sha256": "ebd19b28a6fb970afec9e5ca5e40de33c1f5a3fa314faf8b0c354f15d00883a0",
+      "source_bytes": 15528,
+      "parts": [
+        "references/source/part-001.md",
+        "references/source/part-002.md"
+      ],
+      "domain": "audit-support"
+    },
+    {
+      "name": "report-writing",
+      "source_path": "skills/report-writing/SKILL.md",
+      "source_sha256": "c464af95a0eee58ac68d804b4a5db796f77af35bf7acdb031667824655ed3813",
+      "source_bytes": 21033,
+      "parts": [
+        "references/source/part-001.md",
+        "references/source/part-002.md"
+      ],
+      "domain": "audit-support"
+    },
+    {
+      "name": "security-arsenal",
+      "source_path": "skills/security-arsenal/SKILL.md",
+      "source_sha256": "c33ecb1a5653501f532b714424aadb1cf8edc5759250b55a58a574b73cb9a0f0",
+      "source_bytes": 29017,
+      "parts": [
+        "references/source/part-001.md",
+        "references/source/part-002.md",
+        "references/source/part-003.md"
+      ],
+      "domain": "audit-support"
+    },
+    {
+      "name": "supply-chain-attack-recon",
+      "source_path": "skills/supply-chain-attack-recon/SKILL.md",
+      "source_sha256": "4a63831cf5f775710682c38b7571ae806cd2ca8cd1cae2665359a180f2d8a73d",
+      "source_bytes": 42450,
+      "parts": [
+        "references/source/part-001.md",
+        "references/source/part-002.md",
+        "references/source/part-003.md",
+        "references/source/part-004.md"
+      ],
+      "domain": "infrastructure"
+    },
+    {
+      "name": "triage-validation",
+      "source_path": "skills/triage-validation/SKILL.md",
+      "source_sha256": "7dd455768e31aedefbce6d416952cb0fbb276a584889f21c8c8d0407e8745741",
+      "source_bytes": 22210,
+      "parts": [
+        "references/source/part-001.md",
+        "references/source/part-002.md"
+      ],
+      "domain": "audit-support"
+    },
+    {
+      "name": "vmware-vcenter-attack",
+      "source_path": "skills/vmware-vcenter-attack/SKILL.md",
+      "source_sha256": "20a51bb02ad3ccf88fb565b367bd52059d2bc3837d2069432657b0aef1228042",
+      "source_bytes": 31101,
+      "parts": [
+        "references/source/part-001.md",
+        "references/source/part-002.md",
+        "references/source/part-003.md"
+      ],
+      "domain": "infrastructure"
+    },
+    {
+      "name": "web2-recon",
+      "source_path": "skills/web2-recon/SKILL.md",
+      "source_sha256": "929166c7eb3e8d6bc24e496e3c739151f32637a3946173cb864e5c9da19f0037",
+      "source_bytes": 24289,
+      "parts": [
+        "references/source/part-001.md",
+        "references/source/part-002.md",
+        "references/source/part-003.md"
+      ],
+      "domain": "web"
+    },
+    {
+      "name": "web3-audit",
+      "source_path": "skills/web3-audit/SKILL.md",
+      "source_sha256": "6f29b97b4fc944b8a8b258f73890ab17d5672d85ceedae2a955a825c98c8a06b",
+      "source_bytes": 24000,
+      "parts": [
+        "references/source/part-001.md",
+        "references/source/part-002.md"
+      ],
+      "domain": "web3"
+    }
+  ]
+}

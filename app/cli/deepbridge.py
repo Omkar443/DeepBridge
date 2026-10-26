@@ -45,6 +45,8 @@ def parser():
   deepbridge --login --think           Sign in manually in the Windows browser
   deepbridge --import-firefox --think  Transfer saved Firefox login to Chromium
   deepbridge --status                  Check gateway and Harness
+  deepbridge --skills-check            Validate the bundled testing skill library
+  deepbridge --skill-new my-web-check  Create an editable project-local skill
 
 Firefox import automatically finds your Windows Firefox profile; no path needed.
 Sign in to DeepSeek in Firefox first. Import restarts the owned browser/API;
@@ -56,6 +58,12 @@ Run in your project folder. Ctrl+C closes Harness; the browser/API stay warm.
     actions.add_argument(
         "--install", action="store_true", help="Install the WSL deepbridge command"
     )
+    actions.add_argument("--skills-list", action="store_true", help="List bundled Harness skills")
+    actions.add_argument(
+        "--skills-check", action="store_true", help="Validate bundled skill references"
+    )
+    actions.add_argument("--skill-new", metavar="NAME", help="Create a project-local web skill")
+    result.add_argument("--skill-description", help="Description for --skill-new NAME")
     actions.add_argument(
         "--status", action="store_true", help="Show gateway and managed Harness status"
     )
@@ -460,6 +468,9 @@ def full_history_presets(
                 link.unlink()
             if not link.exists():
                 link.symlink_to(dependencies.resolve(), target_is_directory=True)
+    # Native filesystem provider reads bodies on demand. No source repository or
+    # external skills installation is required on the destination computer.
+    shutil.copytree(ROOT / "harness/skills", directory / "skills", dirs_exist_ok=True)
     plugin = directory / "project-memory"
     memory_config = {
         "archiveRoot": str((archive_root or project_archive_root()).resolve()),
@@ -608,6 +619,15 @@ def harness_overlay(path, args, timeout, presets=None):
                             "id": "deepbridge-target-browser",
                             "name": str((presets.parent / "target-browser/index.mjs").resolve()),
                             "config": {"gateway": f"http://127.0.0.1:{args.relay_port}"},
+                        },
+                        {
+                            "id": "deepbridge-bundled-skills",
+                            "name": "@deepseek-ai/dsh-skill-filesystem",
+                            "config": {
+                                "providerName": "deepbridge-bundled",
+                                "includeDefaultRoots": False,
+                                "bundledSkillDir": str((presets.parent / "skills").resolve()),
+                            },
                         },
                     ]
                 },
@@ -807,6 +827,24 @@ def main(argv=None):
         if args.import_firefox and not args.browser:
             args.browser = "chromium"
         require_wsl()
+        if args.skill_description and not args.skill_new:
+            raise RuntimeError("--skill-description requires --skill-new NAME")
+        if args.skills_list or args.skills_check or args.skill_new:
+            from app.cli import skills
+
+            if args.skill_new:
+                path = skills.create(
+                    args.project or Path.cwd(), args.skill_new, args.skill_description
+                )
+                print(
+                    f"Created {path}\n"
+                    "Edit SKILL.md; Harness discovers project skills automatically."
+                )
+            elif args.skills_check:
+                print(json.dumps(skills.validate(ROOT / "harness/skills"), indent=2))
+            else:
+                print(json.dumps(skills.catalog(ROOT / "harness/skills"), indent=2))
+            return 0
         if not args.target and any(
             (
                 args.target_read_path,
@@ -941,7 +979,7 @@ def main(argv=None):
         print("DeepBridge: startup cancelled; no prompts were submitted.", file=sys.stderr)
         return 130
     except (RuntimeError, OSError, ValueError, subprocess.SubprocessError) as exc:
-        if isinstance(exc, RuntimeError):
+        if isinstance(exc, RuntimeError | ValueError):
             message = str(exc)
         elif isinstance(exc, OSError):
             message = f"OS error {exc.errno}: {exc.strerror}"
