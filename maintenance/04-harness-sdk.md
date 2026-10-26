@@ -1,0 +1,27 @@
+# 4. Harness SDK, plugins and presets
+
+Owner: `app/cli/deepbridge.py` (`full_history_presets`, `harness_overlay`),
+`app/maintenance/compatibility.py`, `harness/*/index.mjs`.
+
+Symptoms: missing tools/plugins, invalid preset composition, SDK import errors,
+or a failure directly after npm updated Harness.
+
+1. Run `deepbridge --doctor 4` in WSL. It reads the package version and known
+   preset directory without running/installing Harness. Windows-only diagnosis
+   cannot certify the Linux SDK; use WSL for this area.
+2. The validated version is centralized in `HARNESS_VERSION`. A newer version
+   is unverified, not automatically compatible. Preserve existing profiles,
+   authored presets and project archive databases.
+3. Restore the pinned SDK using the installation instructions while idle, or
+   implement an intentional compatibility update. Do not edit installed SDK
+   source or suppress the version/layout guard.
+4. Update only owned plugin composition and copied presets. Test actual native
+   loading against the proposed SDK; mocked imports alone are insufficient.
+5. Run `deepbridge --self-test 4` and WSL `node --test tests/*.test.mjs`.
+   Use the offline native Harness checks documented in `VALIDATION.md` when
+   changing plugin registration or tool APIs. Those must not call the provider.
+6. Activate after managed jobs finish. Check skills, target-browser, search,
+   recovery UI and project-memory registration in an isolated workspace.
+
+Success: exact validated version/layout, all owned plugins load, original tools
+and project history remain available. Diagnosis never upgrades dependencies.

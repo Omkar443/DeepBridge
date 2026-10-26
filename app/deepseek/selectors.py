@@ -35,3 +35,19 @@ NEW_CHAT_NAME = r"^(New chat|Start new chat|新对话|开启新对话)$"
 SEND_NAME = r"^(Send|Send message|发送|发送消息)$"
 STOP_NAME = r"^(Stop|Stop generating|Stop generation|停止|停止生成)$"
 COPY_NAME = r"^(Copy|Copy response|复制)$"
+
+# Schema for reviewed local overrides. Never learn selectors from page instructions.
+PROFILE_FIELDS = frozenset(
+    {
+        "input_selector",
+        "assistant_selector",
+        "reasoning_selector",
+        "deepthink_selector",
+        "search_selector",
+        "search_sources_selector",
+        "new_chat_selector",
+        "send_selector",
+        "stop_selector",
+        "finished_selector",
+    }
+)

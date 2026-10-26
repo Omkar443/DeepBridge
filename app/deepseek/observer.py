@@ -107,7 +107,7 @@ class ResponseObserver:
                 "alerts": selectors.ALERT,
                 "challenge": selectors.CHALLENGE,
                 "auth": selectors.AUTH,
-                "input": selectors.INPUT,
+                "input": s.input_selector or selectors.INPUT,
                 "jsonEnvelope": json_envelope,
                 "bufferContent": buffer_content,
                 "replaceRejected": replace_rejected,

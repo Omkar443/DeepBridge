@@ -1,8 +1,13 @@
-# Operating DeepBridge 0.5.2
+# Operating DeepBridge 0.6.0
 
 Keep the gateway on loopback with its generated bearer key and run one ASGI
 process per browser profile. Use the managed launcher for ownership, relay and
 key management. Installation and updates are in [INSTALL.md](INSTALL.md).
+
+Read [MAINTENANCE.md](MAINTENANCE.md) before repairs. `deepbridge --doctor`
+collects bounded, read-only facts; `--manual N` explains the owner and safe steps,
+and `--self-test N` runs isolated regressions. A report is not a guarantee of
+provider availability or a reason to restart active work.
 
 ## Maintenance and state
 

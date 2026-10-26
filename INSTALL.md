@@ -1,4 +1,4 @@
-# Install and reinstall DeepBridge 0.5.2
+# Install and reinstall DeepBridge 0.6.0
 
 DeepBridge runs the browser/gateway on Windows and Harness inside WSL2. This
 repository contains the program, tests and templates. It excludes your login,
@@ -164,3 +164,13 @@ See [PRODUCTION.md](PRODUCTION.md) and [RELIABILITY.md](RELIABILITY.md).
 
 No local backup archive is required. Downloaded browsers and the virtual
 environment are required runtime files, not backups.
+
+## Maintenance after installation
+
+Run `deepbridge --doctor` from WSL. For a specific problem use
+`deepbridge --manual N` and `deepbridge --self-test N`; area numbers and repair
+steps are in [MAINTENANCE.md](MAINTENANCE.md). Self-tests require the development
+dependencies: from Windows while idle, run
+`.venv\Scripts\python.exe -m pip install -c requirements.lock -e ".[dev]"`,
+or select `python seekbridge.py --setup --dev` on a fresh setup.
+The diagnostic command never installs packages or restarts running jobs.

@@ -81,7 +81,7 @@ class DeepSeekUIAdapter:
         self.submission_stage = "resend_prepare"
         self.resend_button = self.resend_editor = None
         try:
-            await check_controls(self.page)
+            await check_controls(self.page, input_selector=self.settings.input_selector)
         except GatewayError as exc:
             if exc.kind != "rate_limited":
                 raise
@@ -155,7 +155,11 @@ class DeepSeekUIAdapter:
                 502,
             )
         await edit.click()
-        for editor in await self.page.locator(selectors.INPUT).filter(visible=True).all():
+        for editor in (
+            await self.page.locator(self.settings.input_selector or selectors.INPUT)
+            .filter(visible=True)
+            .all()
+        ):
             value = await editor.evaluate("el => el.value ?? el.textContent ?? ''")
             if value == prompt:
                 scope = editor.locator(
@@ -206,7 +210,17 @@ class DeepSeekUIAdapter:
         await self.ensure_ready()
 
     async def input(self) -> Locator:
-        return self.page.locator(selectors.INPUT).filter(visible=True).first
+        editors = self.page.locator(self.settings.input_selector or selectors.INPUT).filter(
+            visible=True
+        )
+        if await editors.count() != 1:
+            raise GatewayError(
+                "ui_input_ambiguous",
+                "Expected exactly one visible chat input. Review maintenance/01-website-ui.md; "
+                "no prompt was sent.",
+                503,
+            )
+        return editors.first
 
     async def message_input_limits(self):
         editor = await self.input()
@@ -453,7 +467,9 @@ class DeepSeekUIAdapter:
         for attempt in range(self.settings.network_recovery_attempts + 1):
             try:
                 await check_controls(
-                    self.page, wait_ms=self.settings.page_ready_timeout_seconds * 1000
+                    self.page,
+                    input_selector=self.settings.input_selector,
+                    wait_ms=self.settings.page_ready_timeout_seconds * 1000,
                 )
                 return
             except GatewayError as exc:
@@ -465,7 +481,7 @@ class DeepSeekUIAdapter:
                     raise
             # Check actual access controls before refreshing. An active manual
             # generation or a login/challenge must never be navigated away from.
-            await check_controls(self.page)
+            await check_controls(self.page, input_selector=self.settings.input_selector)
             await self.ensure_idle()
             url = self.page.url
             if urlsplit(url).netloc != "chat.deepseek.com":
@@ -652,9 +668,21 @@ class DeepSeekUIAdapter:
             self.page,
             wait_ms=self.settings.page_ready_timeout_seconds * 1000,
             assistant=self.settings.assistant_selector or selectors.ASSISTANT,
+            input_selector=self.settings.input_selector,
         )
 
     async def fill_prompt(self, prompt: str) -> None:
+        if self.settings.assistant_selector or self.settings.reasoning_selector:
+            from app.deepseek.diagnostics import inspect_ui
+
+            report = await inspect_ui(self.page, self.settings)
+            if report["state"] in {"invalid_selector", "unsafe_answer_selector"}:
+                raise GatewayError(
+                    "ui_selector_invalid",
+                    "Reviewed UI selectors failed safety checks; see maintenance/01-website-ui.md. "
+                    "No prompt was sent.",
+                    503,
+                )
         self.submission_stage = "fill"
         editor = await self.input()
         expected = prompt.replace("\r\n", "\n").replace("\r", "\n")
@@ -749,7 +777,7 @@ class DeepSeekUIAdapter:
         # this stage is retried. A timed-out real click may already have sent.
         for attempt in range(self.settings.network_recovery_attempts + 1):
             try:
-                await check_controls(self.page)
+                await check_controls(self.page, input_selector=self.settings.input_selector)
                 if send is not None and await send.count():
                     await self.page.wait_for_function(
                         "el => el.isConnected && !el.disabled && "
@@ -777,7 +805,7 @@ class DeepSeekUIAdapter:
             raise GatewayError(
                 "browser_context_changed", "The tab or prompt changed before Send.", 409
             )
-        await check_controls(self.page)
+        await check_controls(self.page, input_selector=self.settings.input_selector)
         await self.ensure_idle()
         self.submission_stage = "send"
         try:
@@ -804,7 +832,7 @@ class DeepSeekUIAdapter:
               message_count: document.querySelectorAll('.ds-message').length
             })""",
             [
-                selectors.INPUT,
+                self.settings.input_selector or selectors.INPUT,
                 self.settings.assistant_selector or selectors.ASSISTANT,
                 self.settings.reasoning_selector or selectors.REASONING,
             ],
@@ -897,4 +925,4 @@ class DeepSeekUIAdapter:
         await self.ensure_ready()
 
     async def detect_service_challenge(self) -> None:
-        await check_controls(self.page)
+        await check_controls(self.page, input_selector=self.settings.input_selector)

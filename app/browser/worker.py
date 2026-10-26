@@ -65,7 +65,7 @@ class BrowserWorker:
                 encoding="utf-8"
             )
             config = {
-                "input": selectors.INPUT,
+                "input": self.settings.input_selector or selectors.INPUT,
                 "auth": selectors.AUTH,
                 "challenge": selectors.CHALLENGE,
                 "alerts": selectors.ALERT,

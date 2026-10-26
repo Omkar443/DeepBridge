@@ -77,7 +77,7 @@ async def manual_login(
     config = json.dumps(
         {
             "origin": "https://chat.deepseek.com",
-            "input": selectors.INPUT,
+            "input": settings.input_selector or selectors.INPUT,
             "auth": selectors.AUTH,
             "challenge": selectors.CHALLENGE,
         }

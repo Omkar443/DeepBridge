@@ -1,0 +1,30 @@
+# 11. Disk, locks, databases and resource pressure
+
+Owner: `app/storage.py`, `storage_budget.py`, `app/cli/runtime_logs.py`,
+`scripts/storage_maintenance.py`, `harness/project-memory/`.
+
+Symptoms: low disk/quota, log pressure, SQLite locked/corrupt, startup lock,
+large retained transfers/evidence, file-sharing violations on Windows.
+
+1. Run `deepbridge --doctor 11`. Check both current/WSL and Windows gateway drive
+   free space. Missing gateway evidence means unverified; a healthy WSL drive
+   cannot prove the Windows profile drive is healthy. Capacity admission prevents
+   accepting work that cannot preserve its evidence.
+2. Use `python scripts/storage_maintenance.py --help` and its `status` operation
+   for an explicit project archive root. Inspect before taking any cleanup action.
+   Managed logs rotate; evidence/archive quotas never silently delete research.
+3. Preserve `.data`, browser profiles, target sessions, project archives, pending
+   receipts and checkpoint quarantine. Never delete a whole data directory,
+   database WAL/SHM or a lock file to fix a generic busy/error message.
+4. A live owner holds locks intentionally. Inspect ownership and running jobs.
+   Atomic writes retry only transient Windows sharing failures on the same
+   completed temporary file. Persistent sharing failure must remain visible.
+5. If an archive is needed use its explicit export command and online SQLite
+   backup; copying only a live `.db` can omit WAL evidence. Verify the export
+   before retiring any inactive data, with the user's explicit deletion scope.
+6. Run `deepbridge --self-test 11`. Exercise quota/full-drive rejection, log
+   bounds, concurrent writes, evidence-preserving export and resource release.
+   All fixtures use disposable directories; no local backup archive is retained.
+
+Success: bounded failure without lost evidence, valid exports, closed temporary
+resources, readable disk status and no cleanup of a running user's data.

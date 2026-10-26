@@ -1,5 +1,39 @@
 # Validation status — 2026-10-26
 
+## 0.6.0 — Module maintenance and safe diagnostics
+
+- All 12 maintenance areas have ownership, symptom triage, safe repair steps,
+  focused regression commands and success criteria in `MAINTENANCE.md` and
+  `maintenance/`. `AGENTS.md` directs future repairs to those owners.
+- Added read-only `--doctor [N]`, `--manual N`, exclusive allowlisted support
+  reports and Windows-runtime `--self-test N` accessible through the WSL command.
+  Failed inspectors are isolated; one unreadable module does not hide the others.
+- Reviewed schema-1 selector profiles and input overrides cover adapter,
+  readiness, login and observer paths. Ambiguous inputs and unsafe answer
+  selectors fail before Send. Diagnostics distinguish capture, access, transport,
+  configuration, checkpoint and storage states without exporting page text.
+- Final non-browser suite: **495 passed**. Browser validation: **163 passed**
+  (161 in the full suite plus the two added route/deadline cases in final focused
+  runs). All **62 JavaScript cases**, Ruff lint and formatting passed.
+- The documented WSL self-test command dispatched to Windows and passed all 56
+  tool-contract cases. Final module-1 self-test with common safety checks passed
+  38 cases. Module manuals and report-exclusive creation were exercised directly.
+- A concurrent run exposed an existing 0.8-second fixture deadline that included
+  browser preparation. The test now measures the post-Send cap independently;
+  a separate injected-clock case verifies an exhausted absolute request budget
+  adds no grace or replay. Production timeouts were not relaxed.
+- New authenticated diagnostics routes passed a disposable Chromium/ASGI check:
+  unauthorized callers rejected, injected text/status fields stripped, zero
+  prompts sent. Loopback redirects cannot forward the local bearer key.
+- Read-only checks against the existing WSL stack found the gateway ready, pinned
+  Harness compatible, continuity checkpoints available and all 109 skill bundles
+  valid. An active Harness background job was preserved. New gateway diagnostic
+  fields require its next safe restart; CLI/manuals work immediately.
+- No new provider prompt, account/CAPTCHA workaround or live target test was run
+  for this maintenance change. Historical live and two-hour soak evidence below
+  is not a fresh soak of 0.6.0. Finite regressions cannot guarantee indefinite
+  uptime, future provider UI compatibility, or provider account acceptance.
+
 ## 0.5.2 — Additional reviewed skill sources and checkout removal
 
 - Added 22 curated guides: 12 from Trail of Bits, nine from UnboundCompute and

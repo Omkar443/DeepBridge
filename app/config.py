@@ -1,7 +1,8 @@
+import json
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field, SecretStr, model_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -55,6 +56,8 @@ class Settings(BaseSettings):
     debug_browser: bool = False
     debug_screenshots: bool = False
     log_level: str = "INFO"
+    ui_selector_profile: Path | None = None
+    input_selector: str = ""
     assistant_selector: str = ""
     reasoning_selector: str = ""
     deepthink_selector: str = ""
@@ -82,6 +85,11 @@ class Settings(BaseSettings):
     request_body_timeout_seconds: float = Field(10, gt=0, le=120)
     min_disk_free_mib: int = Field(256, ge=1)
 
+    @field_validator("ui_selector_profile", mode="before")
+    @classmethod
+    def empty_selector_profile(cls, value):
+        return None if value == "" else value
+
     @property
     def browser_profile_path(self) -> Path:
         # Keep each browser's local login separate. Never migrate or open the
@@ -93,6 +101,35 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_configuration(self) -> "Settings":
+        if self.ui_selector_profile is not None:
+            from app.deepseek.selectors import PROFILE_FIELDS
+
+            path = self.ui_selector_profile
+            try:
+                with path.open("rb") as stream:
+                    raw = stream.read(32769)
+                if len(raw) > 32768:
+                    raise ValueError("oversized")
+                profile = json.loads(raw)
+            except (OSError, ValueError, UnicodeError, RecursionError):
+                raise ValueError("UI selector profile must be readable JSON up to 32 KiB") from None
+            if (
+                not isinstance(profile, dict)
+                or type(profile.get("schema_version")) is not int
+                or profile.get("schema_version") != 1
+                or set(profile) != {"schema_version", "selectors"}
+                or not isinstance(profile["selectors"], dict)
+                or set(profile["selectors"]) - PROFILE_FIELDS
+            ):
+                raise ValueError("UI selector profile must use schema 1 and known selector names")
+            for name, value in profile["selectors"].items():
+                if not isinstance(value, str) or not value.strip() or len(value) > 4096:
+                    raise ValueError(
+                        "UI profile selectors must be nonempty strings up to 4096 chars"
+                    )
+                # Explicit environment/constructor overrides take priority over the file.
+                if not getattr(self, name):
+                    setattr(self, name, value)
         if self.min_ready_workers > self.browser_workers:
             raise ValueError("MIN_READY_WORKERS cannot exceed BROWSER_WORKERS")
         if self.message_frequency_max_cooldown_seconds < self.message_frequency_cooldown_seconds:

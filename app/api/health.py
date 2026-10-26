@@ -63,15 +63,36 @@ async def diagnostics(request: Request):
             item["submission_stage"] = adapter.submission_stage
             try:
                 async with asyncio.timeout(2):
-                    item["observer"] = await worker.page.evaluate(
+                    raw_observer = await worker.page.evaluate(
                         "window.__gatewayObserver?.status?.() || null"
                     )
-                    item["transcript_layout"] = await adapter.conversation_metadata()
+                    from app.deepseek.diagnostics import inspect_ui, observer_health
+                    from app.deepseek.observer import status_metadata
+
+                    item["observer"] = status_metadata(raw_observer)
+                    item["capture"] = observer_health(
+                        raw_observer, request.app.state.settings.generation_idle_timeout_seconds
+                    )
+                    layout = await adapter.conversation_metadata()
+                    item["transcript_layout"] = {
+                        key: layout[key]
+                        for key in (
+                            "assistant_count",
+                            "generic_message_count",
+                            "explicit_user_count",
+                        )
+                        if type(layout.get(key)) is int and 0 <= layout[key] <= 2**31
+                    }
+                    item["ui_contract"] = await inspect_ui(worker.page, request.app.state.settings)
             except Exception:
                 item["observer_error"] = "page_unavailable"
         result.append(item)
     # Only control/count metadata; never prompt, answer, thought text or cookies.
-    return {"deepthink_enabled": request.app.state.settings.deepthink_enabled, "workers": result}
+    return {
+        "schema_version": 2,
+        "deepthink_enabled": request.app.state.settings.deepthink_enabled,
+        "workers": result,
+    }
 
 
 class Preferences(BaseModel):
@@ -136,6 +157,14 @@ async def stats(request: Request):
             "max": request.app.state.settings.max_pending_requests,
         },
         "active_workers": scheduler.active,
+        "configuration": {
+            "validated": True,
+            "local_key_configured": bool(
+                request.app.state.settings.local_api_key.get_secret_value()
+            ),
+            "selector_profile_configured": request.app.state.settings.ui_selector_profile
+            is not None,
+        },
         "worker_utilization": scheduler.active / request.app.state.settings.browser_workers,
         "requests": request.app.state.metrics.snapshot(),
         "pacing": request.app.state.service.throttle.snapshot(),
@@ -166,6 +195,8 @@ async def stats(request: Request):
                 request.app.state.service.hybrid.checkpoint_path
                 and not request.app.state.service.hybrid.checkpoint_error
             ),
+            "checkpoint_error": bool(request.app.state.service.hybrid.checkpoint_error),
+            "damaged_session_count": len(request.app.state.service.hybrid.damaged_keys),
             "restart_verification": "public_conversation_fingerprint",
             "max_chars": request.app.state.settings.hybrid_chat_max_chars,
             "max_bytes": request.app.state.settings.context_budget_bytes,

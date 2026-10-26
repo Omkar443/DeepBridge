@@ -152,19 +152,45 @@ async def test_persistent_stall_exits_and_preserves_uncertain_submission(page, o
     worker = await worker_for(page)
     worker.settings.first_content_timeout_seconds = 0.1
     worker.settings.network_response_grace_seconds = 1 if overall else 0.2
+    # This case measures the post-Send response cap, not Chromium startup/input
+    # latency. A separate case below covers an exhausted absolute request budget.
+    if overall:
+        worker.settings.generation_timeout_seconds = 0.8
     started = perf_counter()
     notices = []
     with pytest.raises(GatewayError) as caught:
-        async for item in worker.generate(
-            "DO NOT REPLAY", deadline=started + (0.8 if overall else 3)
-        ):
+        async for item in worker.generate("DO NOT REPLAY", deadline=started + 15):
             if isinstance(item, RetryNotice):
                 notices.append(item)
     assert caught.value.kind == ("generation_timeout" if overall else "first_content_timeout")
-    assert len(notices) == 1 and perf_counter() - started < 2
+    assert len(notices) == 1
+    assert perf_counter() - started - worker.timings["submit_ms"] / 1000 < 5
     assert await page.evaluate("sends") == 1
     assert worker.submission.value == "submitted"
     assert "not automatically replayed" in caught.value.message
+
+
+async def test_budget_exhausted_after_send_never_replays_or_adds_grace(page, monkeypatch):
+    from app.browser import worker as worker_module
+
+    worker = await worker_for(page)
+    started = perf_counter()
+    send = worker.adapter.send_prompt
+
+    async def send_then_exhaust_budget():
+        await send()
+        monkeypatch.setattr(worker_module, "perf_counter", lambda: started + 30)
+
+    monkeypatch.setattr(worker.adapter, "send_prompt", send_then_exhaust_budget)
+    notices = []
+    with pytest.raises(GatewayError) as caught:
+        async with asyncio.timeout(10):
+            async for item in worker.generate("NO REMAINING BUDGET", deadline=started + 15):
+                if isinstance(item, RetryNotice):
+                    notices.append(item)
+    assert caught.value.kind == "generation_timeout"
+    assert not notices and await page.evaluate("sends") == 1
+    assert worker.submission.value == "submitted"
 
 
 async def test_prompt_change_while_send_waits_cannot_be_dispatched(page):

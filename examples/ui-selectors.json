@@ -1,0 +1,7 @@
+{
+  "schema_version": 1,
+  "selectors": {
+    "input_selector": "textarea, [contenteditable=\"true\"][role=\"textbox\"]",
+    "assistant_selector": "[data-message-author-role=\"assistant\"], [data-role=\"assistant\"], .ds-assistant-message-main-content"
+  }
+}

@@ -23,7 +23,9 @@ CONTROL_PATTERNS = {
 SCRIPT = Path(__file__).with_name("controls.js").read_text(encoding="utf-8")
 
 
-async def check_controls(page: Page, *, wait_ms: float = 0, assistant: str = "") -> None:
+async def check_controls(
+    page: Page, *, wait_ms: float = 0, assistant: str = "", input_selector: str = ""
+) -> None:
     deadline = perf_counter() + max(wait_ms / 1000, 0.001)
     while True:
         remaining = max(0, deadline - perf_counter())
@@ -38,7 +40,7 @@ async def check_controls(page: Page, *, wait_ms: float = 0, assistant: str = "")
                     kind = await page.evaluate(
                         SCRIPT,
                         {
-                            "input": selectors.INPUT,
+                            "input": input_selector or selectors.INPUT,
                             "requireInput": bool(wait_ms),
                             "assistant": assistant,
                             "reset": bool(assistant),

@@ -89,6 +89,13 @@ def manager(request: Request):
     return result
 
 
+@router.get("/internal/target-browser/diagnostics")
+async def target_diagnostics(request: Request):
+    from app.maintenance.targets import target_summary
+
+    return target_summary(manager(request))
+
+
 @router.post("/internal/target-browser/register")
 async def register_target(body: RegisterTarget, request: Request):
     return await manager(request).register(

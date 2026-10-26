@@ -201,12 +201,23 @@ def export_project(destination: Path) -> None:
     destination.parent.mkdir(parents=True, exist_ok=True)
     require_disk_space(10, destination.parent)
     # An allowlist avoids bundling credentials, profiles, logs or unknown local artifacts.
-    directories = ("app", "harness", "scripts", "examples", "tests", "docker", ".github")
+    directories = (
+        "app",
+        "harness",
+        "scripts",
+        "examples",
+        "tests",
+        "docker",
+        ".github",
+        "maintenance",
+    )
     filenames = (
         "deepbridge.py",
         "DEEPBRIDGE.md",
         "PROJECT_MEMORY.md",
         "INSTALL.md",
+        "MAINTENANCE.md",
+        "AGENTS.md",
         "SKILLS.md",
         "TARGET_AUDITS.md",
         "RELIABILITY.md",
@@ -280,7 +291,10 @@ def doctor(settings) -> bool:
     from app.browser.launch import launch_options
 
     with sync_playwright() as pw:
-        chromium_installed = Path(pw.chromium.executable_path).is_file()
+        installed = launch_options(pw, "chromium").get(
+            "executable_path", pw.chromium.executable_path
+        )
+        chromium_installed = Path(installed).is_file()
         if settings.browser_channel == "chromium":
             ok = chromium_installed
         else:

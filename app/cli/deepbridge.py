@@ -17,14 +17,23 @@ import time
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
-from urllib.request import ProxyHandler, Request, build_opener
+from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
 from app.cli.control import ControlServer, ProjectLock, rpc
 from app.cli.files import write_text
+from app.maintenance.compatibility import HARNESS_VERSION
 from app.protocol.timeouts import transport_timeout_ms
 
 ROOT = Path(__file__).resolve().parents[2]
-HTTP = build_opener(ProxyHandler({}))
+
+
+class NoControlRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        # A loopback status/control route must never forward a local bearer key.
+        return None
+
+
+HTTP = build_opener(ProxyHandler({}), NoControlRedirect())
 STATUS_BODY_LIMIT = 262144
 
 
@@ -45,6 +54,9 @@ def parser():
   deepbridge --login --think           Sign in manually in the Windows browser
   deepbridge --import-firefox --think  Transfer saved Firefox login to Chromium
   deepbridge --status                  Check gateway and Harness
+  deepbridge --doctor                  Diagnose all 12 maintenance areas (read-only)
+  deepbridge --manual 1                Show the repair guide for one area
+  deepbridge --self-test 1             Run isolated regression tests for that area
   deepbridge --skills-check            Validate the bundled testing skill library
   deepbridge --skills-sync             Publish reviewed skills without a restart
   deepbridge --skill-new my-web-check  Create an editable project-local skill
@@ -69,6 +81,28 @@ Run in your project folder. Ctrl+C closes Harness; the browser/API stay warm.
         "--skills-check", action="store_true", help="Validate bundled skill references"
     )
     actions.add_argument("--skill-new", metavar="NAME", help="Create a project-local web skill")
+    actions.add_argument(
+        "--doctor",
+        nargs="?",
+        const="all",
+        metavar="1..12",
+        help="Read-only module diagnostics; no prompts/restarts",
+    )
+    actions.add_argument(
+        "--manual",
+        type=int,
+        choices=range(1, 13),
+        metavar="1..12",
+        help="Show a module maintenance guide",
+    )
+    actions.add_argument(
+        "--self-test",
+        type=int,
+        choices=range(1, 13),
+        metavar="1..12",
+        help="Run isolated module tests in the Windows gateway runtime",
+    )
+    result.add_argument("--support-report", type=Path, help="New redacted JSON report (--doctor)")
     result.add_argument("--skill-description", help="Description for --skill-new NAME")
     actions.add_argument(
         "--status", action="store_true", help="Show gateway and managed Harness status"
@@ -431,7 +465,7 @@ def harness_runtime(node):
     environment = os.environ.copy()
     environment["PATH"] = str(node.parent) + os.pathsep + environment.get("PATH", "")
     subprocess.run(
-        [str(npm), "install", "--prefix", str(directory), "@deepseek-ai/dsh@0.1.5-rc.3"],
+        [str(npm), "install", "--prefix", str(directory), "@deepseek-ai/dsh@" + HARNESS_VERSION],
         env=environment,
         check=True,
         timeout=600,
@@ -454,7 +488,7 @@ def full_history_presets(
     """
     package = entry.parent.parent
     manifest = package / "package.json"
-    if manifest.is_file() and json.loads(manifest.read_text()).get("version") != "0.1.5-rc.3":
+    if manifest.is_file() and json.loads(manifest.read_text()).get("version") != HARNESS_VERSION:
         raise RuntimeError(
             "Project memory is validated with Harness 0.1.5-rc.3; install that version"
         )
@@ -833,6 +867,38 @@ def main(argv=None):
         if args.import_firefox and not args.browser:
             args.browser = "chromium"
         require_wsl()
+        if args.support_report and args.doctor is None:
+            raise RuntimeError("--support-report requires --doctor")
+        if args.doctor is not None or args.manual or args.self_test:
+            if args.self_test:
+                executable = ROOT / ".venv/Scripts/python.exe"
+                if not executable.is_file():
+                    raise RuntimeError("Set up the Windows gateway before running its self-tests")
+                return subprocess.run(
+                    [
+                        str(executable),
+                        windows_path(ROOT / "scripts/maintenance.py"),
+                        "--self-test",
+                        str(args.self_test),
+                    ],
+                    cwd=ROOT,
+                    timeout=930,
+                ).returncode
+            from app.maintenance.__main__ import main as maintenance_main
+
+            command = (
+                ["--manual", str(args.manual)]
+                if args.manual
+                else [
+                    "--doctor",
+                    args.doctor,
+                    "--port",
+                    str(args.relay_port),
+                ]
+            )
+            if args.support_report:
+                command += ["--support-report", str(args.support_report)]
+            return maintenance_main(command)
         if args.skill_description and not args.skill_new:
             raise RuntimeError("--skill-description requires --skill-new NAME")
         if args.skills_list or args.skills_check or args.skill_new or args.skills_sync:

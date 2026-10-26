@@ -4,6 +4,13 @@ DeepBridge / SeekBridge connects DeepSeek Harness to your normally authenticated
 DeepSeek browser session through a local OpenAI-compatible gateway. It also
 provides isolated target browsers for authorized authenticated and anonymous testing.
 
+## Maintenance and repairs
+
+Start with [MAINTENANCE.md](MAINTENANCE.md). Run `deepbridge --doctor`, then
+`deepbridge --manual N` and `deepbridge --self-test N` for one of 12 owned modules.
+Reviewed UI selector profiles support adapter repairs after website changes.
+Diagnostics send no prompts and never restart active work.
+
 ## Features
 
 - One-command startup from WSL, with the browser running visibly on Windows.
@@ -220,7 +227,10 @@ $env:PLAYWRIGHT_BROWSERS_PATH=(Resolve-Path .data/browsers).Path
 
 With Node.js available, run `node --test tests/*.test.mjs` from WSL. Remote integration
 tests are explicitly opt-in. Tests use disposable local targets and synthetic accounts.
-Release 0.5.0 validation covers 454 Python unit cases, 160 Chromium cases and 62
+Release 0.6.0 validation passed 495 non-browser Python cases, 163 Chromium cases
+and 62 JavaScript cases. Its 12 maintenance guides and diagnostic/self-test
+commands are documented in [MAINTENANCE.md](MAINTENANCE.md).
+Historical release 0.5.0 validation covered 454 Python unit cases, 160 Chromium cases and 62
 JavaScript cases. The installed Harness passed a two-hour, 406-cycle recovery run.
 Live checks verified same-chat restart continuity and two searches in one separate
 search chat without history replay. Finite checks do not establish indefinite
