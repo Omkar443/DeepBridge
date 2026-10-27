@@ -1,4 +1,74 @@
-# Validation status — 2026-10-27
+# Validation status — 2026-10-28
+
+## Current feature and button verification
+
+Final verification passed **824 Python tests** in two isolated groups: **392**
+in 378.08 seconds and **432** in 501.67 seconds. Two remote integration tests
+were excluded. The final code also passed **97 JavaScript checks**, the **25
+cleanup Python regressions**, **28 update/recovery/transport regressions**, and
+the complete installed-SDK browser check. Ruff lint,
+formatting and whitespace checks passed. The installed SDK discovered **122
+skills**, loaded ten sampled entrypoints and observed file changes without restart.
+
+The installed-SDK browser check exercised the following controls with disposable
+data, zero page errors and zero model requests:
+
+| Feature | Verified controls and behavior |
+|---|---|
+| 1. Activity | Activity tab, actual parent/child lineage, owned child job, worker display; running child work blocks cleanup and update admission. Trace correlation, queues and long turns also have regression coverage. |
+| 2. Updates | Stage and validate, Activate when idle, Cancel pending update; immutable staging and child-job idle fence. Reload/rollback, changed-source refusal and storage failures have separate regression coverage. |
+| 3. Recovery | Show provider login window, Inspect chat, Inspect receipt, confirmed-GET recheck and target-login confirmation. Uncertain receipts offer no recheck; confirmed GET requires explicit selection and dispatches once. |
+| 4. Skills | Evaluate, Promote, disabled Available state, Previous/Next pagination, native discovery and version matching. Promotion is disabled before successful evaluation. |
+| 5. Shared budgets | Save shared limits, Refresh policy, target switching and placeholder selection. Separate real Chromium tests enforce shared limits across account callers and charge reservations/overruns. |
+| 6. Retest/reports | Compare evidence, Save reviewed outcome, Prepare redacted bundle, Download reviewed bundle, Clear selection and Capture checkpoint. Downloaded JSON excludes supplied credentials; checkpoint invalidates old context. |
+| 7. Offline rehearsal | Create, inspect, reviewed run and remove for malformed response, disconnect, delayed reply and browser race. Corrupt fixtures cannot run and have a bounded removal preview. |
+| Chat cleanup | Preview, Refresh, Back, explicit delete/cache confirmations, manual status inspection and Done. Delete spans two projects, removes referenced context and owned subagents, and keeps project files/unselected chats. A seeded independent fork resumes after parent deletion. Lost replies never repeat deletion. |
+
+Live postflight verified all six Settings sections after a coordinated update:
+native plugins, gateway and disk fingerprints matched, with completion recorded
+and no queued update. All four offline rehearsal classes passed through the live
+gateway; only the check's own example fixtures were created and removed.
+Live chat cleanup was previewed without committing deletion of user chats.
+Configuration and continuity hashes remained unchanged.
+
+This live activation exposed a Windows helper working-directory defect: updates
+launched from another project read that project's relative configuration/key
+paths. A disposable regression first reproduced the failure, then passed after
+anchoring the helper to its installation directory. Live activation from the
+existing separate project subsequently completed and verified both services.
+
+Conditional recovery operations use synthetic scoped receipts/login flows; no real
+target action or authentication claim is inferred from the UI test. Service tests
+cover receipt fingerprints, changed-login rejection, scope enforcement, evidence
+integrity and the four replay classes with unmatched HTTP/WebSocket blocking.
+Private chats are never deletion-test fixtures. These results describe exercised
+workflows, not arbitrary future SDK, operating-system or provider changes.
+
+Browser tests require `PLAYWRIGHT_BROWSERS_PATH` to point to the configured
+installation's `.data/browsers`. An initial repeat omitted this environment
+setting and could not launch Chromium; that run is not a release pass. Use the
+installed browser cache rather than downloading a separate browser to mask it.
+
+From the Windows checkout that ran setup with development dependencies:
+
+```powershell
+$env:PLAYWRIGHT_BROWSERS_PATH = Join-Path $PWD '.data\browsers'
+.venv\Scripts\python.exe -m pytest -q
+.venv\Scripts\python.exe scripts/check_chat_cleanup_ui.py
+```
+
+The remaining checks use the supported Node runtime in WSL and managed Python:
+
+```text
+python -m pytest -q
+node --test tests/*.test.mjs
+python scripts/check_chat_cleanup_ui.py
+node scripts/check_skills_native.mjs /absolute/path/to/dsh
+python -m ruff check .
+python -m ruff format --check .
+```
+
+The records below document earlier validation and its original limitations.
 
 ## 0.7.1 audited stability repairs
 

@@ -15,6 +15,27 @@ const text=(role,value,source)=>({role,...(source ? {source} : {}),content:[{typ
 const event=(seq,type,message)=>({seq,type,data:{message}});
 const checkpoint=id=>text('user','Reduced checkpoint',{kind:'plugin',plugin:'compact',compactionId:id});
 
+test('explicit chat deletion removes originals and invalidates citations without resurrecting context',()=>{
+  const f=fixture();
+  try{
+    const s={id:'deleted',seq:1,eventAt:()=>event(0,'user/message',text('user','PRIVATE_DELETED_CONTEXT'))};
+    f.store.archive(s);
+    f.store.write('manifest/survivor',0,{citations:[{session:'deleted',seq:0}],constraints:[],pending_decision:''});
+    f.store.write('finding/shared',0,{status:'verified',claim:'Requires recheck',citations:[{session:'deleted',seq:0}]});
+    f.store.db.prepare('DELETE FROM events WHERE session=?').run('deleted');
+    f.store.db.prepare('INSERT INTO deleted_sessions VALUES(?)').run('deleted');
+    assert.throws(()=>f.store.archive(s),e=>e.code==='EVIDENCE_DELETED');
+    assert.throws(()=>f.store.event('deleted',0),e=>e.code==='EVIDENCE_DELETED');
+    assert.equal(f.store.record('finding/shared').value.status,'hypothesis');
+    assert.equal(f.store.gate().unresolvedCount,1);
+    const output=restoreContext({messages:[text('user','New work')]},f.store,{id:'survivor'});
+    assert.equal(output.manifest.complete,false);
+    assert.equal(output.manifest.unavailable_evidence[0].reason,'source_chat_deleted');
+    assert(!JSON.stringify(output).includes('PRIVATE_DELETED_CONTEXT'));
+    assert(JSON.stringify(output).includes('explicitly deleted by the user'));
+  }finally{f.close();}
+});
+
 test('nested prior handoffs restore exact ordered originals including counterevidence',()=>{
   const f=fixture();
   try {

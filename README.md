@@ -13,6 +13,11 @@ or Linux-only installer.
 The **0.7.1** stability release repairs the 18 audited cleanup/operations issues.
 See [release notes](RELEASE_NOTES.md) for fixes, compatibility and validation limits.
 
+Chat cleanup removes the selected chat's saved context and multipart memory as
+well as its temporary data, while preserving project directories. See
+[cleanup behavior and module ownership](CHAT_CLEANUP.md) and
+[feature verification](VALIDATION.md) before changing these boundaries.
+
 | Included source | What installation restores |
 |---|---|
 | `app/`, `deepbridge.py`, `seekbridge.py` | Gateway, Windows/WSL launcher, browser controls, update and recovery services |
@@ -65,8 +70,8 @@ automatic original-evidence restoration and exact long-line source reads. See
   shared target budgets, reviewed retest reports and isolated offline HAR rehearsal.
   See [OPERATIONS.md](OPERATIONS.md).
 - **Chat cleanup** previews archived-chat retirement, requires confirmation and
-  lets you keep selected generated outputs while preserving project files and
-  shared evidence. See [CHAT_CLEANUP.md](CHAT_CLEANUP.md).
+  removes the selected chat's context and lets you keep chosen generated outputs
+  while preserving project files and unrelated chats. See [CHAT_CLEANUP.md](CHAT_CLEANUP.md).
 - Delivery checkpoints keep timeout/resume and gateway restarts from reinjecting
   already delivered history into an existing chat. Only hashes and chat metadata persist.
 - Restart restoration verifies the original chat's visible content before Send;

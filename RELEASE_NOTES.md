@@ -1,5 +1,30 @@
 # DeepBridge 0.7.1 — audited stability repairs
 
+## Cleanup and gateway follow-up
+
+- Permanent deletion removes the chat's saved context, checkpoint/manifest and
+  continuation parts even when other memory records cite it. Deleted-source
+  markers prevent resurrection; dependent evidence is explicitly unavailable.
+  Project directories and source files remain protected.
+- Completed shared continuation manifests can be detached per chat; backing
+  files still owned by another chat are removed when that final owner is deleted.
+- A centralized SDK lineage adapter handles current `parentSession` metadata and
+  older persisted headers for activity, recovery and skills. Independent forks
+  keep their copied logs. Cleanup previews explicitly include owned subagent
+  sessions, recheck ownership at commit and preserve unrelated chats.
+- Gateway outages show actionable connection state and stop false loading
+  messages. Submitted mutations are not automatically replayed.
+- The Windows helper anchors configuration and key lookup to the installation
+  directory. Coordinated updates launched from a separate project no longer
+  read that project's settings or fail to locate the managed gateway key.
+- Native browser verification covers all seven Settings features, four offline
+  rehearsal classes, real child-job idle fences and cleanup across two projects.
+
+See [VALIDATION.md](VALIDATION.md) for measured results and limits, and
+[CHAT_CLEANUP.md](CHAT_CLEANUP.md) for module ownership.
+
+## Original audit repairs
+
 This release repairs the 18 issues identified in the cleanup and features 1–7
 audit. Repairs were implemented and checked sequentially. Private chats,
 evidence, profiles and project files are outside source updates.

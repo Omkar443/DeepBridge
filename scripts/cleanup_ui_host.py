@@ -12,6 +12,7 @@ import threading
 from contextlib import closing
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from app.cli import deepbridge as bridge
@@ -33,7 +34,22 @@ def main():
     home = work / "harness-home"
     os.environ["DSH_HOME"] = str(home)
     os.environ["SEEKBRIDGE_API_KEY"] = "cleanup-fixture-key"
-    calls = {"model_requests": 0}
+    calls = {"model_requests": 0, "recovery_actions": {}}
+    checkpoint_session = SimpleNamespace(
+        origin="https://fixture.invalid",
+        read_paths=["/"],
+        application_origins=set(),
+        asset_origins=set(),
+        application_access="read",
+        write_paths=[],
+        write_methods=[],
+    )
+    chat_key = hashlib.sha256(
+        json.dumps(
+            [hashlib.sha256(str(project).encode()).hexdigest(), "cleanup-fixture-B"],
+            separators=(",", ":"),
+        ).encode()
+    ).hexdigest()
     releases = Releases(root=bridge.ROOT, directory=work / "releases")
     update_state = {"state": "idle", "candidate": None}
     readiness = SkillReadiness(bridge.ROOT, personal=[], directory=work / "skill-evaluations")
@@ -103,7 +119,10 @@ def main():
                 value = readiness.snapshot()
             elif self.path == "/internal/operations/retest":
                 with audit_lock:
-                    value = {**retest.catalog(), "targets": []}
+                    value = {
+                        **retest.catalog(),
+                        "targets": [{"target": "c" * 16, "origin": "https://fixture.invalid"}],
+                    }
             elif self.path == "/internal/operations/rehearsals":
                 with audit_lock:
                     value = {**rehearsals.catalog(audit), "evidence": retest.catalog()["evidence"]}
@@ -140,16 +159,28 @@ def main():
                 }
             elif self.path == "/internal/operations/recovery":
                 value = {
-                    "continuity": [],
+                    "continuity": [
+                        {
+                            "session_key": hashlib.sha256(chat_key.encode()).hexdigest(),
+                            "confirmed_turns": 1,
+                            "pending_submission": False,
+                        }
+                    ],
                     "actions": [
                         {
                             "target": "a" * 16,
                             "action_id": "b" * 32,
                             "state": "uncertain",
                             "next_step": "inspect_existing_evidence",
-                        }
+                        },
+                        {
+                            "target": "a" * 16,
+                            "action_id": "c" * 32,
+                            "state": "completed",
+                            "next_step": "inspect_receipt",
+                        },
                     ],
-                    "targets": [],
+                    "targets": [{"id": "d" * 16, "login_state": "pending", "login_id": "e" * 32}],
                     "interrupted_requests": [],
                     "checkpoint_error": False,
                     "automatic_replay": False,
@@ -177,7 +208,12 @@ def main():
                         value = rehearsals.remove(body["id"], body["sha256"])
             elif "/retest/" in self.path:
                 with audit_lock:
-                    value = getattr(retest, self.path.rsplit("/", 1)[-1])(**body)
+                    op = self.path.rsplit("/", 1)[-1]
+                    value = (
+                        retest.checkpoint(body["target"], checkpoint_session)
+                        if op == "checkpoint"
+                        else getattr(retest, op)(**body)
+                    )
             elif self.path.endswith("/skills/evaluate"):
                 result = readiness.run_lab(body["name"], body["version"])
                 readiness.receipts[body["name"]] = {**result, "version": body["version"]}
@@ -209,13 +245,36 @@ def main():
                 threading.Thread(target=validate, daemon=True).start()
                 value = update_state
             elif self.path.endswith("/recovery/action"):
-                value = {
-                    "state": "uncertain",
-                    "action_id": "b" * 32,
-                    "can_recheck": False,
-                    "automatic_replay": False,
-                    "next_step": "inspect_existing_evidence",
-                }
+                op = body["operation"]
+                calls["recovery_actions"][op] = calls["recovery_actions"].get(op, 0) + 1
+                if op == "provider_focus":
+                    value = {"state": "provider_window_focused", "automatic_replay": False}
+                elif op == "complete_login":
+                    assert body["target"] == "d" * 16 and body["login_id"] == "e" * 32
+                    value = {
+                        "state": "resumed",
+                        "authentication_verified": None,
+                        "automatic_replay": False,
+                    }
+                elif op == "recheck":
+                    assert (
+                        body["target"] == "a" * 16
+                        and body["action_id"] == "c" * 32
+                        and body["fingerprint"] == "f" * 64
+                    )
+                    value = {"state": "rechecked", "automatic_replay": False}
+                else:
+                    assert op == "inspect" and body["target"] == "a" * 16
+                    confirmed = body["action_id"] == "c" * 32
+                    value = {
+                        "state": "completed" if confirmed else "uncertain",
+                        "action_id": body["action_id"],
+                        "target": body["target"],
+                        "fingerprint": "f" * 64,
+                        "can_recheck": confirmed,
+                        "automatic_replay": False,
+                        "next_step": "inspect_existing_evidence",
+                    }
             elif self.path.endswith("/preview"):
                 value = {"token": "a" * 48, "files": [], "bytes": 0, "blocked": []}
             elif self.path.endswith("/commit"):
@@ -324,6 +383,23 @@ def main():
                 survivor = db.execute(
                     "SELECT count(*) FROM events WHERE session='cleanup-fixture-B'"
                 ).fetchone()[0]
+                owned = db.execute(
+                    "SELECT count(*) FROM events WHERE session='cleanup-owned-subagent'"
+                ).fetchone()[0]
+            second_project = project / "second-project"
+            shared_archive = (
+                work
+                / "projects"
+                / hashlib.sha256(str(second_project).encode()).hexdigest()
+                / "project.sqlite"
+            )
+            with closing(sqlite3.connect(shared_archive)) as db:
+                shared = db.execute(
+                    "SELECT count(*) FROM events WHERE session='cleanup-fixture-C'"
+                ).fetchone()[0]
+                shared_record = db.execute(
+                    "SELECT count(*) FROM records WHERE id='finding/shared'"
+                ).fetchone()[0]
             (report / "verification.json").write_text(
                 json.dumps(
                     {
@@ -333,6 +409,15 @@ def main():
                         and kept[0].read_text() == "kept fixture output",
                         "selected_archive_removed": selected == 0,
                         "other_archive_preserved": survivor > 0,
+                        "referenced_context_deleted": shared == 0
+                        and shared_record == 1
+                        and completed.get("chats_removed") == 3,
+                        "owned_subagent_context_deleted": owned == 0,
+                        "second_project_preserved": (second_project / "main.py").read_text()
+                        == "PRESERVE_SECOND_PROJECT\n",
+                        "seeded_child_resumed_without_parent": json.loads(
+                            (report / "child-resume.json").read_text()
+                        )["seeded_child_resumed_without_parent"],
                         "native_deletion_receipt": completed["state"],
                         "cache_records_removed": completed.get("cache_records_removed", 0),
                     }

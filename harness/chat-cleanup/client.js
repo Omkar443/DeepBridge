@@ -133,10 +133,10 @@ ${navRules}
     }
     const toggle=(values,value,set)=>set(values.includes(value)?values.filter(v=>v!==value):[...values,value]);
     const button=ui.button;
-    return ui.section('Chat cleanup','Preview archived chats and choose which outputs to keep. Project files and shared evidence stay protected.',
+    return ui.section('Chat cleanup','Delete archived chats, their temporary files and saved context. Project directories and files stay protected.',
         error&&h('p',{role:'alert',style:{color:'#ba3030'}},error),
         result&&h('div',{role:'status'},result.state==='completed'?
-          'Cleanup completed. '+size(result.bytes_removed||0)+' removed.'+(result.compaction_pending?' Database compaction is pending.':''):
+          'Cleanup completed. '+(result.chats_removed?result.chats_removed+' chat(s) and their saved context deleted. ':'')+size(result.bytes_removed||0)+' removed.'+(result.compaction_pending?' Database compaction is pending.':''):
           'Cleanup did not finish: '+(result.error||'Inspect its receipt before retrying.'),
           result.kept_files?.length?h('p',null,'Kept outputs: '+result.kept_files.join(', ')):null),
         busy&&h('p',{role:'status'},plan?.reconnect?'Waiting for idle cleanup and Harness reconnect…':'Loading…'),
@@ -144,6 +144,7 @@ ${navRules}
           h('label',null,'Action ',h('select',{value:mode,disabled:busy,onChange:e=>setMode(e.target.value)},
             h('option',{value:'delete'},'Delete chat and temporary data'),h('option',{value:'cache'},'Clear temporary data; keep chat'))),
           h('p',null,'Archive a chat from its menu first, then select it here. Up to 50 chats per cleanup.'),
+          h('p',null,'Archiving keeps a chat in this list. Deletion requires Preview cleanup, confirmation, then Delete permanently.'),
           !loaded&&!busy?h('p',null,'Archived chat listing is unavailable. Refresh after resolving the error.'):null,
           loaded&&!items.length&&!busy?h('p',null,'No archived chats to clean.'):null,
           ...items.map(item=>h('label',{key:item.id,style:{display:'block',padding:'10px 0',borderBottom:'1px solid #8883'}},
@@ -156,6 +157,8 @@ ${navRules}
           h('p',null,plan.chats+' selected chat(s); '+size(plan.bytes)+' in removable files. '+plan.archivedEvents+' archive events.'),
           plan.reconnect&&h('p',null,'Permanent deletion briefly reconnects Harness. All agents, queued prompts and background jobs must be idle.'),
           h('details',null,h('summary',null,'Protected project folders'),...plan.protectedProjects.map(p=>h('div',{key:p},p))),
+          plan.includedSubagents?.length>0&&h('details',{open:true},h('summary',null,'Owned subagent sessions included'),
+            ...plan.includedSubagents.map(item=>h('div',{key:item.id,style:{overflowWrap:'anywhere'}},item.id+' · '+item.project))),
           h('h3',null,'Files included in cleanup'),
           ...plan.files.map(file=>h('label',{key:file.path,style:{display:'block',padding:4,overflowWrap:'anywhere'}},
             !file.required?h('input',{type:'checkbox',checked:keep.includes(file.path),disabled:busy,
@@ -164,10 +167,11 @@ ${navRules}
           ...plan.cacheFiles.map(file=>h('div',{key:file.name,style:{overflowWrap:'anywhere',padding:4}},'Temporary data: ',file.name,' · ',size(file.bytes))),
           ...(plan.cacheRecords||[]).map(file=>h('div',{key:file.table+file.key,style:{padding:4}},'Chat projection cache: ',file.key,' · ',size(file.bytes))),
           ...(plan.warnings||[]).map((text,i)=>h('p',{key:i},text)),
-          h('p',null,'Outputs selected to keep move to private kept-output storage. Shared evidence that another chat needs blocks permanent deletion.'),
+          plan.referencedRecords>0&&h('p',{role:'status'},plan.referencedRecords+' other memory record(s) reference this context. Their citations will show that the source chat was deleted.'),
+          h('p',null,'Chat history, archived context, checkpoints and multipart continuation memory will be deleted. Outputs selected to keep move to private kept-output storage.'),
           h('p',null,'Shared attachments and files outside managed chat storage are retained.'),
           h('label',{style:{display:'block',margin:'16px 0'}},h('input',{type:'checkbox',checked:approved,disabled:busy,onChange:e=>setApproved(e.target.checked)}),
-            plan.mode==='delete'?' I confirm permanent deletion of the selected archived chats.':' I confirm removal of the previewed temporary data.'),
+            plan.mode==='delete'?(plan.includedSubagents?.length?' I confirm permanent deletion of the selected archived chats and listed subagent sessions.':' I confirm permanent deletion of the selected archived chats.'):' I confirm removal of the previewed temporary data.'),
           h('div',{style:{display:'flex',gap:8}},button(plan.mode==='delete'?'Delete permanently':'Clear temporary data',commit,busy||!approved),
             button('Back',()=>{setPlan(null);setApproved(false);},busy))),
         h('div',{className:'db-actions'},button('Done',close)));

@@ -17,6 +17,8 @@ busy forever, disconnected streaming, failure after sleep/resume.
 4. Resume using the normal launcher after sleep. Owned control sockets and
    instance IDs verify process ownership. Never kill a saved PID or whichever
    process happens to hold a port. Do not disable host firewall rules broadly.
+   The Windows helper changes to its installation directory before dispatch;
+   project-local `.env` files must never supply gateway updater credentials.
 5. Preserve an uncertain dispatched prompt/action receipt across reconnects.
    Network recovery is bounded before Send; after uncertain Send inspect the
    existing response. A proxy retry must not duplicate model or target actions.

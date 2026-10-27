@@ -158,7 +158,7 @@ ${navRules}
       ...data.evidence.map(item=>h('option',{key:item.id,value:item.id},ui.short(item.id)+' · '+item.method+' '+item.path+' · '+item.identity+' · '+item.status))));
     function download(value){const url=URL.createObjectURL(new Blob([JSON.stringify(value.document,null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download=value.filename;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);setNotice('Reviewed evidence bundle downloaded.');}
     return ui.section('Retest & reports','Compare captured evidence, record a reviewed outcome and prepare a redacted evidence bundle.',
-      ui.status(pollError,true),ui.status(error,true),ui.status(notice),!data?ui.empty('Loading captured evidence…'):h(React.Fragment,null,
+      ui.status(pollError,true),ui.status(error,true),ui.status(notice),!data?ui.empty(pollError?'Captured evidence is unavailable. Retrying the connection…':'Loading captured evidence…'):h(React.Fragment,null,
         h('details',null,h('summary',null,'Capture a context checkpoint'),h('p',null,'Creates a new evidence context and invalidates prior current coverage. Source hashes and check mappings are carried forward; refresh source snapshots through the audit tools when code changes.'),
           ui.field('Checkpoint target',h('select',{value:target,onChange:e=>setTarget(e.target.value)},h('option',{value:''},'Choose a live target'),...data.targets.map(t=>h('option',{key:t.target,value:t.target},t.origin+' · '+ui.short(t.target))))),
           ui.button('Capture checkpoint',()=>act('retest_checkpoint',{target},()=>{invalidate();setNotice('Context checkpoint captured. Capture new evidence before comparing.');}),busy||!target)),
@@ -197,7 +197,7 @@ ${navRules}
     function provenance(){if(source==='example')return {kind:'example'};const [type,target,id]=source.split(':');return {kind:type,target,id};}
     const receipt=preview&&data?.fixtures.find(f=>f.id===preview.id)?.receipt;
     return ui.section('Offline rehearsal','Reproduce a failure class locally in an isolated browser with sanitized HAR responses.',
-      ui.status(pollError,true),ui.status(error,true),ui.status(notice),!data?ui.empty('Loading local rehearsals…'):h(React.Fragment,null,
+      ui.status(pollError,true),ui.status(error,true),ui.status(notice),!data?ui.empty(pollError?'Local rehearsals are unavailable. Retrying the connection…':'Loading local rehearsals…'):h(React.Fragment,null,
         ui.status(data.storage_warning,true),
         ui.field('Fixture source',h('select',{value:source,onChange:e=>setSource(e.target.value)},h('option',{value:'example'},'Built-in local example'),
           ...data.failures.map(row=>h('option',{key:row.id,value:'action:'+row.target+':'+row.id},row.state+' action · '+ui.short(row.id))),

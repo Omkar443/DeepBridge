@@ -135,6 +135,9 @@ def main(argv=None) -> int:
     if not 1 <= args.api_port <= 65535 or not 1 <= args.relay_port <= 65535:
         parser.error("Invalid port")
     try:
+        # This process is an installation helper, even when WSL launches it from
+        # a user project. Relative configuration and key paths belong here.
+        os.chdir(ROOT)
         if args.action == "ensure":
             result = ensure(args)
         elif args.action == "update":

@@ -4,11 +4,26 @@ import {join} from 'node:path';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {fileURLToPath} from 'node:url';
-import {hash,namespace} from './trace.mjs';
+import {hash,namespace,parentSession} from './trace.mjs';
 import {lastConfirmedAction} from './archive.mjs';
 import {nativeSkillSnapshot,promoteSkill,recoverPromotions} from './skills.mjs';
 export const name='deepbridge-operations';
 export const inject=['webServer','connection','agents','sessions','jobs','sessionPersistence','skills'];
+export async function gatewayRequest(config,path,body,fetcher=fetch) {
+  let response;
+  try {
+    response=await fetcher(config.gateway+'/internal/operations/'+path,{method:body?'POST':'GET',redirect:'error',
+      headers:{Authorization:'Bearer '+(process.env.SEEKBRIDGE_API_KEY||''),'Content-Type':'application/json'},
+      body:body?JSON.stringify(body):undefined,signal:AbortSignal.timeout(path==='skills'?15000:5000)});
+  } catch {
+    throw Error(body?'Gateway connection interrupted. Inspect the operation receipt before retrying a submitted change.':
+      'The Windows gateway is unavailable. Start or reconnect DeepBridge; this panel will retry automatically.');
+  }
+  let value;
+  try{value=await response.json();}catch{throw Error('Gateway returned an unreadable response. Reconnect DeepBridge and inspect receipts before retrying changes.');}
+  if(!response.ok)throw Error(typeof value.error?.message==='string'?value.error.message.slice(0,240):'Gateway operation unavailable ('+response.status+').');
+  return value;
+}
 export function apply(ctx,config) {
   if(!/^http:\/\/127\.0\.0\.1:\d+$/.test(config.gateway))throw Error('Operations requires the owned gateway.');
   mkdirSync(config.stateRoot,{recursive:true,mode:0o700});
@@ -18,11 +33,7 @@ export function apply(ctx,config) {
     !allJobs(ctx).some(j=>['running','stopping'].includes(j.status));
   ctx.on('agent/pre-step',(_event,next)=>{if(existsSync(draining))throw Error('A verified update is reconnecting Harness.');return next();});
   async function gateway(path,body) {
-    const response=await fetch(config.gateway+'/internal/operations/'+path,{method:body?'POST':'GET',redirect:'error',
-      headers:{Authorization:'Bearer '+(process.env.SEEKBRIDGE_API_KEY||''),'Content-Type':'application/json'},
-      body:body?JSON.stringify(body):undefined,signal:AbortSignal.timeout(path==='skills'?15000:5000)});
-    const value=await response.json();
-    if(!response.ok)throw Error(typeof value.error?.message==='string'?value.error.message.slice(0,240):'Gateway operation unavailable ('+response.status+').');return value;
+    return gatewayRequest(config,path,body);
   }
   async function dispatch(body) {
     if(body.op==='rehearsals')return gateway('rehearsals');
@@ -58,7 +69,7 @@ export function apply(ctx,config) {
     if(body.op==='recovery') {
       const value=await gateway('recovery');
       const stored=await ctx.sessionPersistence.list();
-      return {...value,live:nativeActivity(ctx).sessions,chats:stored.slice(-200).map(item=>({id:item.header.id,parent:item.header.parentSessionId??null,
+      return {...value,live:nativeActivity(ctx).sessions,chats:stored.slice(-200).map(item=>({id:item.header.id,parent:parentSession(item.header),
         session_key:hash(namespace({header:item.header,id:item.header.id})),project:item.header.cwd??null,
         last_action:lastConfirmedAction(config.archiveRoot,item.header)}))};
     }

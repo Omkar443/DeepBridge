@@ -1,7 +1,16 @@
 # 11. Disk, locks, databases and resource pressure
 
 Owner: `app/storage.py`, `storage_budget.py`, `app/cli/runtime_logs.py`,
-`scripts/storage_maintenance.py`, `harness/project-memory/`.
+`scripts/storage_maintenance.py`, `harness/project-memory/`,
+`app/chat_cleanup.py`, `app/cli/chat_cleanup.py`, `harness/chat-cleanup/`.
+
+Chat deletion and its module contract are documented in [CHAT_CLEANUP.md](../CHAT_CLEANUP.md).
+Delete only the previewed chat namespaces and saved context. Project directories
+remain protected. A deleted-source marker prevents stale context restoration;
+references in surviving memory records become unavailable and require rechecking.
+Current and legacy SDK lineage are normalized by `harness/operations/trace.mjs`.
+`harness/chat-cleanup/selection.mjs` includes owned subagents in the confirmed
+preview, revalidates ownership and preserves independent forked histories.
 
 Symptoms: low disk/quota, log pressure, SQLite locked/corrupt, startup lock,
 large retained transfers/evidence, file-sharing violations on Windows.
@@ -31,6 +40,6 @@ resources, readable disk status and no cleanup of a running user's data.
 
 For explicit archived-chat retirement, use the Harness **Chat cleanup** panel;
 see [chat cleanup](../CHAT_CLEANUP.md). Its confirmed expiring manifest defines
-the deletion scope. Protect project files, shared evidence and uncertain receipts.
+the deletion scope. Protect project files, unrelated chat data and uncertain receipts.
 Require a fresh authenticated idle check and graceful native shutdown. Preview
 drift or an unavailable check must retain originals. Test on disposable data only.

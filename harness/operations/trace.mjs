@@ -1,5 +1,7 @@
 import {createHash} from 'node:crypto';
 export const hash=value=>createHash('sha256').update(value).digest('hex');
+// Current SDK metadata plus older persisted headers, normalized in one place.
+export const parentSession=header=>header?.parentSession??header?.parentSessionId??null;
 const turnIndexes=new WeakMap();
 export function turnStart(session,through=session.seq) {
   const end=Math.max(0,Math.min(through,session.seq));

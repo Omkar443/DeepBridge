@@ -88,11 +88,6 @@ class ChatCleanup:
             for path, data in manifests:
                 if path not in selected:
                     continue
-                if data.get("id") in shared_ids:
-                    blocked.append(
-                        "A context transfer is shared with another chat and is retained."
-                    )
-                    continue
                 if data.get("state") != "completed" or data.get("pending") is not None:
                     blocked.append("An unfinished context transfer is retained.")
                     continue
@@ -101,11 +96,17 @@ class ChatCleanup:
                     r"[a-f0-9]{32}", transfer_id
                 ):
                     fail("Invalid transfer receipt; original retained.")
-                for candidate in (
-                    path,
-                    directory / (transfer_id + ".md"),
-                    directory / (transfer_id + ".receipt"),
-                ):
+                candidates = [path]
+                # Remove this chat's continuation manifest even when another chat
+                # still owns the deduplicated backing source/receipt.
+                if transfer_id not in shared_ids:
+                    candidates.extend(
+                        [
+                            directory / (transfer_id + ".md"),
+                            directory / (transfer_id + ".receipt"),
+                        ]
+                    )
+                for candidate in candidates:
                     if candidate.exists():
                         files.append(
                             {

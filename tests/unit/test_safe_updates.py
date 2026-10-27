@@ -256,6 +256,49 @@ def test_windows_redirector_child_is_a_verified_launch_owner():
         child.communicate("\n", timeout=5)
 
 
+def test_windows_update_helper_uses_installation_configuration_from_foreign_project(
+    tmp_path, monkeypatch, capsys
+):
+    import io
+    import json
+    import os
+    import sys
+
+    from app.cli import deepbridge_windows, update_windows
+    from app.config import Settings
+
+    if os.name != "nt":
+        pytest.skip("Windows helper boundary")
+    installation, project = tmp_path / "installation", tmp_path / "project"
+    installation.mkdir()
+    project.mkdir()
+    (installation / ".data").mkdir()
+    (installation / ".env").write_text("LOCAL_API_KEY=synthetic-installation\n")
+    (installation / ".data/seekbridge-api-key").write_text("synthetic-managed-key")
+    (project / ".env").write_text("LOCAL_API_KEY=synthetic-project\n")
+    monkeypatch.delenv("LOCAL_API_KEY", raising=False)
+    monkeypatch.chdir(project)
+    monkeypatch.setattr(deepbridge_windows, "ROOT", installation)
+    monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps({"candidate": "a" * 64})))
+    observed = []
+
+    def inspect_only(candidate):
+        observed.append(
+            (
+                candidate,
+                Settings().local_api_key.get_secret_value(),
+                (deepbridge_windows.Path.cwd() / ".data/seekbridge-api-key").read_text(),
+            )
+        )
+        return {"state": "inspected"}
+
+    monkeypatch.setattr(update_windows, "reload_gateway", inspect_only)
+    assert deepbridge_windows.main(["update"]) == 0
+    assert observed == [("a" * 64, "synthetic-installation", "synthetic-managed-key")]
+    assert json.loads(capsys.readouterr().out) == {"state": "inspected"}
+    assert (project / ".env").read_text() == "LOCAL_API_KEY=synthetic-project\n"
+
+
 def test_reconnect_rechecks_transient_preferences_without_replaying_actions(monkeypatch):
     from app.cli import deepbridge
 

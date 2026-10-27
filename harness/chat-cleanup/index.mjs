@@ -4,6 +4,7 @@ import {randomBytes} from 'node:crypto';
 import {hash,inventory} from './storage.mjs';
 import {metadata,clearLiveCache} from './metadata.mjs';
 import {allJobs} from '../operations/activity.mjs';
+import {selectChats} from './selection.mjs';
 
 export const name='deepbridge-chat-cleanup';
 export const inject=['webServer','connection','sessionPersistence','sessionQuery','workspaceRegistry','agents','jobs','sessions','sessionProjectionCache','storage'];
@@ -28,11 +29,16 @@ export function apply(ctx,config) {
       throw Error('Agents, queued prompts or background jobs are active. Retry after they finish.');
   };
   async function gateway(operation,body) {
-    const response=await fetch(config.gateway+'/internal/chat-cleanup/'+operation,{
+    let response;
+    try{response=await fetch(config.gateway+'/internal/chat-cleanup/'+operation,{
       method:'POST',redirect:'error',headers:{'Content-Type':'application/json',
         Authorization:'Bearer '+(process.env.SEEKBRIDGE_API_KEY||'')},
-      body:JSON.stringify(body),signal:AbortSignal.timeout(10000)});
-    if(!response.ok) throw Error('Gateway cleanup is unavailable or has uncertain delivery. Nothing else was deleted.');
+      body:JSON.stringify(body),signal:AbortSignal.timeout(10000)});}catch{
+      throw Error(operation==='preview'?'The Windows gateway is unavailable. Reconnect DeepBridge and preview again. No deletion was submitted.':
+        'Gateway cleanup response was interrupted. Inspect the saved receipt before retrying.');
+    }
+    if(!response.ok) throw Error(operation==='preview'?'Gateway cleanup preview is unavailable. No deletion was submitted. Reconnect DeepBridge and preview again.':
+      'Gateway cleanup was not confirmed. Inspect the saved receipt before retrying.');
     return response.json();
   }
   async function catalog() {
@@ -65,10 +71,8 @@ export function apply(ctx,config) {
         throw Error('Select 1–50 archived chats and a cleanup mode.');
       await ctx.sessionPersistence.flush();
       const {stored,rows}=await catalog();
-      const headers=body.ids.map(id=>{
-        if(!rows.some(r=>r.id===id)) throw Error('Only archived chats can be cleaned.');
-        return stored.find(s=>s.header.id===id).header;
-      });
+      const selection=selectChats(body.ids,stored,rows.map(r=>r.id));
+      const {headers}=selection;
       for(const header of headers) {
         const live=ctx.sessions.get(header.id);if(live)await ctx.sessionProjectionCache.write(live);
       }
@@ -81,11 +85,12 @@ export function apply(ctx,config) {
       const now=Date.now();for(const [id,plan] of plans) if(plan.expires<now) plans.delete(id);
       if(plans.size>=32) throw Error('Too many previews; wait for their expiry.');
       const id=randomBytes(16).toString('hex');
-      const value={id,mode:body.mode,headers,local,remote,expires:now+240000};
+      const value={id,mode:body.mode,requestedIds:body.ids,headers,local,remote,expires:now+240000};
       plans.set(id,value);
-      return {id,mode:body.mode,chats:headers.length,files:body.mode==='delete'?local.files:[],
+      return {id,mode:body.mode,chats:headers.length,includedSubagents:selection.children,files:body.mode==='delete'?local.files:[],
         cacheFiles:remote.files,bytes:remote.bytes+(body.mode==='delete'?local.files.reduce((n,f)=>n+f.bytes,0):0),
         archivedEvents:body.mode==='delete'?local.archives.reduce((n,a)=>n+a.events,0):0,
+        referencedRecords:body.mode==='delete'?local.archives.reduce((n,a)=>n+(a.referencedRecords||0),0):0,
         cacheRecords:local.metadata,
         protectedProjects:local.protectedPaths,warnings:remote.blocked,
         reconnect:body.mode==='delete'};
@@ -99,7 +104,8 @@ export function apply(ctx,config) {
         if(!Array.isArray(keep)||keep.some(p=>!plan.local.files.some(f=>f.path===p&&!f.required))) throw Error('Invalid keep selection.');
         await ctx.sessionPersistence.flush();
         const {stored,rows}=await catalog();
-        if(plan.headers.some(h=>!rows.some(r=>r.id===h.id))) throw Error('Archive selection changed; preview again.');
+        const selection=selectChats(plan.requestedIds,stored,rows.map(r=>r.id));
+        if(JSON.stringify(selection.headers)!==JSON.stringify(plan.headers)) throw Error('Chat ownership or archive selection changed; preview again.');
         const fresh=inventory(config,plan.headers,stored.map(s=>s.header));
         fresh.metadata=await metadata(config.storageRoot,plan.headers.map(h=>h.id));
         if(JSON.stringify(fresh)!==JSON.stringify(plan.local)) throw Error('Chat storage changed; preview again.');

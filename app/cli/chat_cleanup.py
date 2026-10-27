@@ -185,7 +185,7 @@ def archive_state(path, selected):
     checksum = hashlib.sha256()
     with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True, timeout=2)) as db:
         seen = 0
-        for session, seq, value, sha in db.execute(
+        for session, seq, _value, sha in db.execute(
             "SELECT session,seq,json,sha256 FROM events ORDER BY session,seq"
         ):
             seen += 1
@@ -193,13 +193,8 @@ def archive_state(path, selected):
                 raise ValueError("Archive exceeds bounded cleanup scan")
             if session in selected:
                 checksum.update(f"{session}\0{seq}\0{sha}\n".encode())
-            elif any(item in value for item in selected):
-                raise ValueError("Surviving chat references selected evidence")
         for item, revision, value in db.execute("SELECT id,revision,json FROM records ORDER BY id"):
             checksum.update(f"{item}\0{revision}\0{value}\n".encode())
-            owned = any(item in {"checkpoint/" + sid, "manifest/" + sid} for sid in selected)
-            if not owned and any(sid in value for sid in selected):
-                raise ValueError("Retained project record references selected evidence")
     return checksum.hexdigest()
 
 
@@ -312,14 +307,17 @@ def execute(directory, session_root, archive_root, gateway, *, lease=session_lea
             if metadata is not None:
                 metadata("delete")
                 result["cache_records_removed"] = len(request["inventory"]["metadata"])
-            for db, _ in writers:
-                for sid in selected:
+            for db, archive_path in writers:
+                db.execute("CREATE TABLE IF NOT EXISTS deleted_sessions(session TEXT PRIMARY KEY)")
+                project = archives[archive_path]["project"]
+                for sid in {h["id"] for h in headers if digest(h["cwd"].encode()) == project}:
                     db.execute("DELETE FROM events WHERE session=?", (sid,))
                     db.execute("DELETE FROM cursors WHERE session=?", (sid,))
                     db.execute(
                         "DELETE FROM records WHERE id IN (?,?)",
                         ("checkpoint/" + sid, "manifest/" + sid),
                     )
+                    db.execute("INSERT OR IGNORE INTO deleted_sessions VALUES(?)", (sid,))
                 db.commit()
             kept_root = directory / "kept" / job_id
             for path, info in by_path.items():

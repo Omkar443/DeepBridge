@@ -143,6 +143,16 @@ In Harness, open **Settings** and check these sections:
 - **Offline rehearsal**: create a local example and run an isolated failure scenario.
 - **Chat cleanup**: archived-chat selection and a preview before confirmation.
 
+For permanent cleanup, review the listed owned subagent sessions as well as the
+selected archived chats. Independent forks and project directories remain intact.
+The confirmation removes the selected chat namespaces and their saved context;
+archiving alone retains them. See [CHAT_CLEANUP.md](CHAT_CLEANUP.md).
+
+If a panel reports that the Windows gateway is unavailable, run `deepbridge --status`
+and restart through the normal `deepbridge` launcher from your project. Read panels
+retry after reconnect. For a submitted change with an interrupted reply, inspect
+its saved receipt before retrying; reconnecting does not resubmit the change.
+
 The seven added web skills ship as candidates. Evaluate each under **Skills & labs**
 and promote its passing version. Startup/sync preserves promotions and does not
 bypass this gate. Setup's Python and matching Chromium support local labs and
@@ -244,8 +254,8 @@ validation tools installed:
 
 1. Let managed work finish. In a separate terminal, enter the existing Git
    checkout and run `git pull --ff-only`. The panel does not fetch GitHub for you.
-2. In **Operations → Safe updates**, inspect **Running version**, **Files on
-   disk**, and **Native plugins code version**.
+2. In **Settings → DeepBridge → Updates**, inspect **Running version**, **Files on
+   disk**, and **Native plugins**.
 3. Choose **Stage and validate**, wait for validation, then **Activate when idle**.
    The coordinator waits for native and gateway work, reloads the owned services
    and verifies their loaded code. Reopen/refresh Harness after reconnect if needed.

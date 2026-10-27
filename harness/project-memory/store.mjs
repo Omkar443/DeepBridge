@@ -28,7 +28,8 @@ export class ProjectStore {
       CREATE TABLE IF NOT EXISTS events(session TEXT,seq INTEGER,type TEXT,json TEXT,sha256 TEXT,
         PRIMARY KEY(session,seq));
       CREATE TABLE IF NOT EXISTS records(id TEXT PRIMARY KEY,revision INTEGER,json TEXT);
-      CREATE TABLE IF NOT EXISTS cursors(session TEXT PRIMARY KEY,next INTEGER);`);
+      CREATE TABLE IF NOT EXISTS cursors(session TEXT PRIMARY KEY,next INTEGER);
+      CREATE TABLE IF NOT EXISTS deleted_sessions(session TEXT PRIMARY KEY);`);
   }
   close() { this.db.close(); }
   capacity(additional = 0) {
@@ -43,6 +44,7 @@ export class ProjectStore {
     return used;
   }
   archive(session) {
+    if(this.isDeleted(session.id))throw Object.assign(new Error('This chat and its saved context were deleted.'),{code:'EVIDENCE_DELETED'});
     const row = this.db.prepare('SELECT next FROM cursors WHERE session=?').get(session.id);
     const start = row?.next ?? 0;
     this.db.exec('BEGIN IMMEDIATE');
@@ -65,6 +67,7 @@ export class ProjectStore {
     } catch (error) { this.db.exec('ROLLBACK'); throw error; }
   }
   event(session, seq) {
+    if(this.isDeleted(session))throw Object.assign(new Error('The source chat and its saved context were deleted.'),{code:'EVIDENCE_DELETED'});
     const row = this.db.prepare('SELECT json,sha256 FROM events WHERE session=? AND seq=?').get(session, seq);
     if (!row) throw new Error('Unknown archive reference');
     if (hash(row.json) !== row.sha256) throw new Error('Archive integrity check failed');
@@ -84,8 +87,19 @@ export class ProjectStore {
   }
   record(id) {
     const row = this.db.prepare('SELECT revision,json FROM records WHERE id=?').get(id);
-    return row ? {id, revision: row.revision, value: JSON.parse(row.json)} : {id, revision: 0, value: null};
+    if(!row)return {id,revision:0,value:null};
+    const value=JSON.parse(row.json);
+    const unavailable=Array.isArray(value?.citations)?value.citations.filter(cite=>this.isDeleted(cite?.session)):[];
+    if(unavailable.length){
+      value.unavailable_citations=unavailable.map(({session,seq})=>({session,seq,reason:'source_chat_deleted'}));
+      value.citations=value.citations.filter(cite=>!this.isDeleted(cite?.session));
+      value.evidence_status='source_chat_deleted';
+      if(id.startsWith('coverage/'))value.status='blocked';
+      if(id.startsWith('finding/'))value.status='hypothesis';
+    }
+    return {id,revision:row.revision,value};
   }
+  isDeleted(session){return typeof session==='string'&&Boolean(this.db.prepare('SELECT 1 FROM deleted_sessions WHERE session=?').get(session));}
   records(prefix) {
     return this.db.prepare('SELECT id FROM records WHERE substr(id,1,?)=? ORDER BY id').all(prefix.length, prefix)
       .map(row => this.record(row.id));

@@ -7,12 +7,23 @@ import {gatewayStream} from '../harness/project-memory/transport.mjs';
 import {lastConfirmedAction} from '../harness/operations/archive.mjs';
 import {promoteSkill,skillVersion} from '../harness/operations/skills.mjs';
 import {hash} from '../harness/operations/trace.mjs';
+import {gatewayRequest} from '../harness/operations/index.mjs';
 import {DatabaseSync} from 'node:sqlite';
 import {mkdtempSync,mkdirSync,writeFileSync,rmSync} from 'node:fs';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 
 function session(events=[]) {return {id:'synthetic',header:{cwd:'/project'},seq:events.length,eventAt:i=>({...events[i],seq:i})};}
+test('gateway outage explains recovery without replaying reads or submitted changes',async()=>{
+  let calls=0;
+  const unavailable=async()=>{calls++;throw new TypeError('fetch failed');};
+  const config={gateway:'http://127.0.0.1:1'};
+  await assert.rejects(gatewayRequest(config,'rehearsals',undefined,unavailable),/Windows gateway is unavailable/);
+  await assert.rejects(gatewayRequest(config,'rehearsals/run',{id:'fixture'},unavailable),/Inspect the operation receipt/);
+  assert.equal(calls,2);
+  const healthy=await gatewayRequest(config,'rehearsals',undefined,async()=>Response.json({fixtures:[]}));
+  assert.deepEqual(healthy,{fixtures:[]});
+});
 test('one turn trace links tools, confirmed receipt and recovery without tool payloads',()=>{
   const value=session([{type:'turn/start',time:1000,data:{}},{type:'tool/call',time:1100,data:{callId:'call',name:'read',arguments:'PRIVATE'}},
     {type:'tool/result',time:1200,data:{message:{content:[{type:'tool-result',toolCallId:'call',content:'PRIVATE'}]}}},{type:'deepbridge/recovery',time:1300,data:{reason:'waiting_login'}}]);
@@ -29,6 +40,10 @@ test('idle checks see parent-owned and child-owned jobs as well as unowned jobs'
   const ctx={agents:{list:()=>[parent,child]},jobs:{list:owner=>[{id:'shared',status:'completed'},
     ...(owner?.id==='child'?[{id:'child-job',status:'running',ownerSession:'child'}]:[])]}};
   assert.equal(allJobs(ctx).length,2);assert(allJobs(ctx).some(j=>j.status==='running'));
+});
+test('current SDK parentSession lineage is visible in activity',()=>{
+  const child=session();child.header.parentSession='parent';
+  assert.equal(sessionActivity(child,null).parent,'parent');
 });
 
 test('long turns and old owned jobs retain elapsed time and the original trace',()=>{

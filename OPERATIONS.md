@@ -6,6 +6,12 @@ and Chat cleanup have their own settings sections. Controls inherit the native
 theme and poll only while mounted. They use the normal native session cookie and
 same-origin checks; its gateway routes require the configured local API key.
 
+If the native UI is available but its Windows gateway has stopped, panels show
+that connection as unavailable. Read-only polling reconnects automatically once
+the normal DeepBridge launcher restores the gateway. It never replays a submitted
+change. Retest and rehearsal stop showing an initial loading message after a
+failed load; their polling and action errors remain separate.
+
 ## Live activity
 
 Activity shows loaded parent/child sessions, queued prompts, owned and unowned

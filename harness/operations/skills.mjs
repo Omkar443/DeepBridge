@@ -1,7 +1,7 @@
 import {readdirSync,readFileSync,existsSync,lstatSync,realpathSync,mkdirSync,mkdtempSync,copyFileSync,renameSync,rmSync,writeFileSync,openSync,closeSync,fsyncSync,unlinkSync} from 'node:fs';
 import {join,relative,dirname,resolve,sep} from 'node:path';
 import {homedir} from 'node:os';
-import {hash} from './trace.mjs';
+import {hash,parentSession} from './trace.mjs';
 const valid=name=>typeof name==='string'&&/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(name)&&name.length<=64;
 function owned(path){if(lstatSync(path).isSymbolicLink()||realpathSync(path)!==resolve(path))throw Error('Linked promotion storage requires review.');return path;}
 function durableJSON(path,value){
@@ -126,7 +126,7 @@ export async function nativeSkillSnapshot(ctx,config,sessionId){
       version_kind:Object.hasOwn(evaluated,folder.name)?'bundle':'definition',integrity:'valid',dependencies:[],lab_registered:false,evaluation:{state:'not_evaluated'}});}catch{}
   }
   return {available,personal,discovery_complete:snapshot.complete,scope:agent?'session':'workspace',session_id:agent?.session.id??null,
-    sessions:agents.map(a=>({id:a.session.id,parent:a.session.header.parentSessionId??null}))};
+    sessions:agents.map(a=>({id:a.session.id,parent:parentSession(a.session.header)}))};
 }
 export function promoteSkill(config,name,expected){
   if(!valid(name)||!/^[a-f0-9]{64}$/.test(expected))throw Error('Invalid skill selection.');

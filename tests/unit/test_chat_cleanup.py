@@ -68,6 +68,22 @@ def test_delete_exact_main_and_search_namespaces_preserves_other_chats(tmp_path)
     assert not list(manager.service.settings.context_transfer_dir.iterdir())
 
 
+def test_delete_shared_transfer_removes_only_selected_chat_continuation(tmp_path):
+    manager = fixture(tmp_path)
+    selected, other = sha("selected"), sha("other")
+    selected_manifest = transfer(manager, selected)
+    other_manifest = transfer(manager, other)
+    plan = manager.preview([selected], "delete")
+    assert not plan["blocked"]
+    manager.commit(plan["token"])
+    assert not selected_manifest.exists()
+    assert other_manifest.exists()
+    assert (other_manifest.parent / ("a" * 32 + ".md")).exists()
+    plan = manager.preview([other], "delete")
+    manager.commit(plan["token"])
+    assert not list(other_manifest.parent.iterdir())
+
+
 def test_cache_only_preserves_chat_and_retains_unfinished_delivery(tmp_path):
     manager = fixture(tmp_path)
     identity = sha("chat")
@@ -214,7 +230,7 @@ def test_native_stale_or_blocked_plan_preserves_chat(tmp_path, change):
     assert directory.exists() and protected.exists()
 
 
-def test_shared_evidence_blocks_retirement(tmp_path):
+def test_shared_evidence_does_not_block_explicit_context_deletion(tmp_path):
     import sqlite3
 
     database = tmp_path / "project.sqlite"
@@ -226,8 +242,52 @@ def test_shared_evidence_blocks_retirement(tmp_path):
             "INSERT INTO events VALUES(?,?,?,?)", ("other", 0, '{"session":"selected"}', "hash")
         )
         db.commit()
-    with pytest.raises(ValueError, match="references"):
-        archive_state(database, {"selected"})
+    assert archive_state(database, {"selected"})
+
+
+def test_referenced_chat_context_deleted_while_other_chat_and_project_preserved(tmp_path):
+    import sqlite3
+
+    state, sessions, archives, directory, protected, request, gateway = native_fixture(tmp_path)
+    project_id = sha(str(protected.parent))
+    archive = archives / project_id / "project.sqlite"
+    archive.parent.mkdir(parents=True)
+    with closing(sqlite3.connect(archive)) as db:
+        db.executescript(
+            "CREATE TABLE events(session,seq,json,sha256); "
+            "CREATE TABLE records(id,revision,json); CREATE TABLE cursors(session,next);"
+        )
+        db.executemany(
+            "INSERT INTO events VALUES(?,?,?,?)",
+            [
+                ("chat-one", 0, '"original evidence"', "hash"),
+                ("survivor", 0, '{"session":"chat-one"}', "other"),
+            ],
+        )
+        db.executemany(
+            "INSERT INTO records VALUES(?,?,?)",
+            [
+                ("checkpoint/chat-one", 1, "{}"),
+                ("finding/shared", 1, '{"session":"chat-one"}'),
+            ],
+        )
+        db.commit()
+    request["inventory"]["archives"] = [
+        {
+            "project": project_id,
+            "digest": archive_state(archive, {"chat-one"}),
+        }
+    ]
+    (state / "request.json").write_text(json.dumps(request))
+    result = execute(state, sessions, archives, gateway, lease=lambda _p: nullcontext())
+    assert result["state"] == "completed", result
+    assert result["chats_removed"] == 1
+    assert not directory.exists() and protected.exists()
+    with closing(sqlite3.connect(archive)) as db:
+        assert db.execute("SELECT session FROM events").fetchall() == [("survivor",)]
+        assert db.execute("SELECT id FROM records").fetchall() == [("finding/shared",)]
+        assert db.execute("SELECT session FROM deleted_sessions").fetchall() == [("chat-one",)]
+        assert db.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
 
 
 async def test_cleanup_api_requires_local_key_and_explicit_preview(tmp_path):
@@ -335,11 +395,11 @@ def test_shared_context_transfer_is_never_deleted_with_one_chat(tmp_path):
     data = json.loads(first.read_text())
     other_path = first.parent / (sha(other + "\n" + data["source_hash"]) + ".json")
     other_path.write_text(json.dumps(data))
-    with pytest.raises(GatewayError, match="shared"):
-        manager.preview([selected], "delete")
     plan = manager.preview([selected], "cache")
-    assert plan["blocked"] and not plan["files"]
-    assert first.exists() and other_path.exists()
+    assert not plan["blocked"] and len(plan["files"]) == 1
+    manager.commit(plan["token"])
+    assert not first.exists() and other_path.exists()
+    assert (first.parent / (data["id"] + ".md")).exists()
 
 
 def test_home_project_can_retire_private_chat_store_without_touching_project(tmp_path):

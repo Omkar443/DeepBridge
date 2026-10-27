@@ -38,6 +38,9 @@ test(label+' clears only its recovered polling error',async()=>{
   const app=mountSettings((ctx,React,ui)=>ctx.slots.register({},creator(React,ui).create(async()=>{if(++calls===1)throw Error('Synthetic polling outage');return value;})));
   try{
     app.render();await settle();assert(text(app.render()).includes('Synthetic polling outage'));
+    assert(!text(app.render()).includes('Loading local rehearsals…'));
+    assert(!text(app.render()).includes('Loading captured evidence…'));
+    assert(text(app.render()).includes('Retrying the connection…'));
     await timers[0].fn();await settle();assert(!text(app.render()).includes('Synthetic polling outage'));
   }finally{app.unmount();globalThis.setTimeout=originalSet;globalThis.clearTimeout=originalClear;}
 });

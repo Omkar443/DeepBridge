@@ -24,9 +24,15 @@ and outputs inside project directories stay in place. Files outside managed chat
 storage, shared attachments, account profiles, dependencies, skills and unrelated
 chats remain. Ownership of existing shell-generated files is never guessed.
 
-Another chat's references to selected evidence, shared project-record references,
-and surviving child chats block permanent deletion. Resolve these references or
-explicitly archive/select the intended child. Uncertain submissions, unfinished
+Deletion removes the selected chat's original archived context, checkpoint/manifest,
+and multipart continuation memory even when another memory record cites it. A
+content-free deleted-session marker prevents stale writers from restoring that
+context. Other records show unavailable citations; findings and coverage needing
+deleted evidence require review again. Project directories and source files remain.
+Independent forked chats keep their own copied logs. Owned subagent sessions are
+included recursively and listed in the preview with a separate confirmation;
+the combined selection is limited to 50 sessions. Changes in ownership require
+a new preview. Uncertain submissions, unfinished
 transfers, changed files, linked storage and unavailable activity checks retain
 the affected originals. Plans expire after four minutes.
 
@@ -38,8 +44,8 @@ Estimated data deletion differs from disk space immediately returned.
 
 This cleans local Harness storage. Provider-hosted DeepSeek chats and copies in
 user-created backups/exports remain. Native Archive retains its data. The pinned
-SDK has no public per-row deletion/menu extension; this uses its supported footer
-slot and authenticated request fence without patching installed dependencies.
+SDK has no public per-row deletion/menu extension; this uses its supported Settings
+section slot and authenticated request fence without patching installed dependencies.
 
 Validation, exclusively against disposable data:
 
@@ -51,5 +57,24 @@ node --test tests/chat_cleanup.test.mjs
 
 The last command runs the installed native SDK and disposable Chromium with a
 fake loopback gateway that forbids provider calls. It exercises the real UI,
-shutdown/restart, archive retirement and kept outputs. Never use research chats
+shutdown/restart, deletion across two projects, referenced-context removal,
+child-job admission fences and kept outputs. Never use research chats
 as deletion-test fixtures.
+
+## Module boundaries
+
+`harness/chat-cleanup/selection.mjs` resolves selected archived roots and their
+owned subagents without selecting independent forks or unrelated sessions.
+`storage.mjs` inventories native files and archive records;
+`index.mjs` admits preview/commit requests and owns receipt reconciliation.
+`app/cli/chat_cleanup.py` performs idle, leased native deletion after graceful
+shutdown. `app/chat_cleanup.py` removes the matching main/search continuation
+namespaces and completed multipart artifacts. Shared backing files remain only
+when another chat owns a continuation manifest; the deleted chat's manifest is
+removed. Unfinished or uncertain submissions require inspection first.
+
+`harness/project-memory/store.mjs` owns deleted-source markers and citation
+availability; `evidence.mjs` reports missing deleted sources without restoring
+them. The marker stores only the deleted session ID, never its prompt or context.
+`harness/operations/trace.mjs` normalizes current/legacy SDK lineage for activity,
+skills and recovery. Preserve these boundaries when updating the SDK.

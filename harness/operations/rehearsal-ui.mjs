@@ -11,7 +11,7 @@ export function createRehearsalSection(React,ui){
     function provenance(){if(source==='example')return {kind:'example'};const [type,target,id]=source.split(':');return {kind:type,target,id};}
     const receipt=preview&&data?.fixtures.find(f=>f.id===preview.id)?.receipt;
     return ui.section('Offline rehearsal','Reproduce a failure class locally in an isolated browser with sanitized HAR responses.',
-      ui.status(pollError,true),ui.status(error,true),ui.status(notice),!data?ui.empty('Loading local rehearsals…'):h(React.Fragment,null,
+      ui.status(pollError,true),ui.status(error,true),ui.status(notice),!data?ui.empty(pollError?'Local rehearsals are unavailable. Retrying the connection…':'Loading local rehearsals…'):h(React.Fragment,null,
         ui.status(data.storage_warning,true),
         ui.field('Fixture source',h('select',{value:source,onChange:e=>setSource(e.target.value)},h('option',{value:'example'},'Built-in local example'),
           ...data.failures.map(row=>h('option',{key:row.id,value:'action:'+row.target+':'+row.id},row.state+' action · '+ui.short(row.id))),

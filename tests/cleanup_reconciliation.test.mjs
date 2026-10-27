@@ -39,3 +39,22 @@ test('failed archived-chat discovery is unavailable rather than an empty success
     assert(text(tree).includes('No archived chats to clean.'));assert(!text(tree).includes('listing is unavailable'));
   }finally{app.unmount();}
 });
+
+test('Inspect cleanup status resolves an unverified receipt without repeating cleanup',async()=>{
+  const saved=new Map([['deepbridge-cleanup-pending','f'.repeat(32)]]),calls=[];
+  let healthy=false;
+  globalThis.sessionStorage={getItem:k=>saved.get(k)??null,setItem:(k,v)=>saved.set(k,v),removeItem:k=>saved.delete(k)};
+  globalThis.fetch=async(_url,{body})=>{
+    const request=JSON.parse(body);calls.push(request.op);
+    return {ok:true,json:async()=>request.op==='list'?{items:[]}:{state:healthy?'completed':'unverified'}};
+  };
+  const app=mountSettings(installCleanupUI);
+  try{
+    app.render();await settle();let tree=app.render();
+    assert(button(tree,'Preview cleanup').props.disabled);
+    assert(!button(tree,'Inspect cleanup status').props.disabled);
+    healthy=true;button(tree,'Inspect cleanup status').props.onClick();await settle();tree=app.render();
+    assert(text(tree).includes('Cleanup completed.'));
+    assert(!saved.size);assert(!calls.includes('commit'));assert.equal(calls.filter(op=>op==='status').length,2);
+  }finally{app.unmount();}
+});

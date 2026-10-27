@@ -1,4 +1,4 @@
-import {hash,namespace,turnTrace,turnStart,turnTraceAtTime} from './trace.mjs';
+import {hash,namespace,turnTrace,turnStart,turnTraceAtTime,parentSession} from './trace.mjs';
 import {noticeLabels,recoveryResolved} from '../recovery-ui/notices.mjs';
 const label=value=>typeof value==='string'&&/^[\w.:-]{1,100}$/.test(value)?value:null;
 export function sessionActivity(session,agent,now=Date.now()) {
@@ -24,7 +24,7 @@ export function sessionActivity(session,agent,now=Date.now()) {
   if(recovery&&recoveryResolved(session,recovery.seq))recovery=null;
   const running=agent?.status==='running',queued=(agent?.inbox.nextTurn.length||0)+(agent?.inbox.nextStep.length||0);
   const waitingTool=recent.findLast(t=>t.state==='running'&&t.started_at>=started);
-  return {id:session.id,parent:session.header.parentSessionId??null,project:session.header.cwd??null,
+  return {id:session.id,parent:parentSession(session.header),project:session.header.cwd??null,
     session_key:hash(namespace(session)),trace_id:turnTrace(session),state:running?'running':agent?'idle':'persisted',
     queued_prompts:queued,elapsed_seconds:running&&started!==null?Math.max(0,(now-started)/1000):0,
     wait_reason:running?(waitingTool?'tool_execution':recovery&&recovery.at>=started?recovery.reason:'model_or_request_preparation'):queued?'queued_prompt':null,
