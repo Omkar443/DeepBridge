@@ -4,6 +4,25 @@ DeepBridge / SeekBridge connects DeepSeek Harness to your normally authenticated
 DeepSeek browser session through a local OpenAI-compatible gateway. It also
 provides isolated target browsers for authorized authenticated and anonymous testing.
 
+This repository is the complete installable source for **DeepBridge and our
+Harness customizations**. Clone it on another Windows PC and follow
+[INSTALL.md](INSTALL.md); you do not need files from the original development PC.
+The integrated application requires Windows with WSL2. It is not a native macOS
+or Linux-only installer.
+
+| Included source | What installation restores |
+|---|---|
+| `app/`, `deepbridge.py`, `seekbridge.py` | Gateway, Windows/WSL launcher, browser controls, update and recovery services |
+| `harness/project-memory/`, `website-search/`, `target-browser/`, `recovery-ui/` | Context/preset customizations, search, target tools and recovery notices |
+| `harness/operations/`, `harness/chat-cleanup/` | Activity dashboard, safe updates, recovery workbench and archived-chat cleanup |
+| `harness/skills/`, `harness/audit-recipes/` | Bundled testing skills, required references, attribution and audit recipes |
+| `scripts/`, `maintenance/`, `tests/`, templates and dependency constraints | Setup, maintenance, reproducible checks and configuration defaults |
+
+The launcher installs the pinned upstream Harness SDK, then recreates the
+customized presets and plugins from this versioned source. Installed
+`node_modules`, generated runtime overlays, browser binaries and virtual
+environments are recreated locally. Logins, chats and private evidence stay local.
+
 ## Maintenance and repairs
 
 Start with [MAINTENANCE.md](MAINTENANCE.md). Run `deepbridge --doctor`, then
@@ -73,16 +92,23 @@ Requirements:
 - Git and access to this repository.
 - Your own DeepSeek account; complete normal login and verification manually.
 
-Clone onto a Windows drive from PowerShell. Choose another destination if needed:
+Clone into your Windows user folder and install the Windows dependencies in
+PowerShell. `--dev` also installs the validators used by **Safe updates**:
 
 ```powershell
-git clone https://github.com/Omkar443/deepthink.git D:\Tools\deepthink
+$DeepBridgeHome = Join-Path $env:USERPROFILE 'deepthink'
+git clone https://github.com/Omkar443/deepthink.git "$DeepBridgeHome"
+Set-Location "$DeepBridgeHome"
+py -3 seekbridge.py --setup --dev
+
+# Open the same folder in your default WSL distribution.
+$LinuxHome = (wsl.exe --exec wslpath -u "$DeepBridgeHome").Trim()
+wsl.exe --cd "$LinuxHome"
 ```
 
-Then open WSL:
+In that WSL terminal, after installing Linux Python 3.11+ and Node 24+:
 
 ```bash
-cd /mnt/d/Tools/deepthink
 python3 deepbridge.py --install
 export PATH="$HOME/.local/bin:$PATH"
 deepbridge --login --think
@@ -93,6 +119,11 @@ and Chromium when absent, and installs the validated Harness release
 `@deepseek-ai/dsh@0.1.5-rc.3` if a compatible installation is unavailable. It opens
 Chromium for normal login/verification, then starts Harness. Keep the source folder
 in place; rerun `python3 deepbridge.py --install` after moving it.
+
+Use normal GitHub authentication when cloning a private repository. If your SSH
+identity is configured inside WSL, clone there using
+`git@github.com:Omkar443/deepthink.git` into a Windows-mounted folder instead.
+No existing login, generated bearer key or `.data` directory is needed on a new PC.
 
 For later use, run from the project you want Harness to work on:
 
@@ -268,6 +299,8 @@ audit databases, private research, captured traffic, saved chats, runtime logs,
 screenshots, downloaded browsers, virtual environments and dependency caches.
 It is a program backup; it does not back up account sessions or private audit history.
 No local backup archive is required after the verified GitHub upload.
+The install and update paths, dependency requirements, expected sidebar features,
+and handling of an existing local installation are in [INSTALL.md](INSTALL.md).
 
 ## Documentation
 

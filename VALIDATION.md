@@ -1,4 +1,27 @@
-# Validation status — 2026-10-26
+# Validation status — 2026-10-27
+
+## Clean repository and complete installation source
+
+The publishing checkout contains DeepBridge plus all owned Harness plugins,
+custom preset composition, bundled skills/references, templates and dependency
+constraints. Runtime state, credentials, local reports and caches are excluded.
+Fresh-PC setup and dependency/code-update procedures are in [INSTALL.md](INSTALL.md).
+
+The clean checkout passed 77 JavaScript tests, Ruff lint/format checks, local
+documentation-link checks and the real installed-SDK browser fixture. That fixture
+verified Operations activity, update staging/cancellation, recovery receipt
+inspection and confirmed archived-chat cleanup, with zero page errors or model
+requests. The browser check discovers its WSL runtime instead of assuming the
+development machine's username or source path.
+
+The full Python run passed 758 cases and exposed one test-isolation failure:
+skill fixtures beneath a real Git checkout discovered the enclosing project root.
+The fixtures now establish their own disposable project boundary. The affected
+67-case skill/import maintenance suite passed after that correction. Two remote
+integration tests remain opt-in. No repeated full-run result is claimed here.
+
+This validates source and local/installed-SDK fixtures, not a fresh operating
+system installation or provider availability on every destination computer.
 
 ## Prompt and reasoning integrity
 

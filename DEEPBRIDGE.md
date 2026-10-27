@@ -19,7 +19,15 @@ stops the managed stack. `--restart-harness` reloads its plugins while preservin
 saved chats and the warm gateway. Finish/cancel work before maintenance.
 
 The launcher pins Harness `@deepseek-ai/dsh@0.1.5-rc.3` and installs its provider,
-project memory, recovery UI and target tools. Keep the printed web URL private.
+project memory, recovery UI, target tools, Operations and Chat cleanup. These
+customizations are built from the versioned `harness/` source on every managed
+startup; copying an installed SDK or development-machine runtime is unnecessary.
+Keep the printed web URL private.
+
+For a code-only release, the Operations panel compares running/disk versions,
+stages validation and reconnects idle services. Dependency changes use the stopped
+update steps in [INSTALL.md](INSTALL.md). See [OPERATIONS.md](OPERATIONS.md) and
+[CHAT_CLEANUP.md](CHAT_CLEANUP.md) for the new sidebar actions and their safeguards.
 
 ## Login and browser choice
 

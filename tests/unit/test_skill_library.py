@@ -9,6 +9,13 @@ from app.cli import deepbridge, skills
 ROOT = Path(__file__).resolve().parents[2]
 
 
+@pytest.fixture(autouse=True)
+def isolated_skill_project(tmp_path):
+    # A real clone has a .git ancestor. Keep generated skills in each test's
+    # disposable project instead of discovering/writing the application checkout.
+    (tmp_path / ".git").mkdir()
+
+
 def test_real_library_has_complete_source_and_resolvable_progressive_references():
     report = skills.validate(ROOT / "harness/skills")
     assert report["skills"] >= 87 and report["imported"] >= 83

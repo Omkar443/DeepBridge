@@ -30,6 +30,9 @@ seekbridge*.dsh.yml
 # Local diagnostics, retirement/activation receipts and release artifacts.
 .artifacts/
 .reports/
+/.agents/
+/.codex/
+/.dsh/
 coverage.xml
 .coverage*
 htmlcov/
