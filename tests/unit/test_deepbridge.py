@@ -219,10 +219,13 @@ def test_overlay_has_full_answer_budget_and_no_embedded_key(tmp_path, monkeypatc
     model = value[0]["config"]["providers"]["seekbridge"]["models"][0]
     assert model["maxTokens"] == 32768
     assert value[2]["config"]["includeShippedRoot"] is False
-    assert value[3] == {"id": "web-search-deepseek", "disabled": True}
-    assert value[4] == {"id": "web", "config": {"searchProvider": "deepbridge-website"}}
-    assert Path(value[5]["insert"][0]["name"]).parent.name == "website-search"
-    entries = {row["id"]: row for row in value[5]["insert"]}
+    overrides = {row["id"]: row for row in value if "id" in row}
+    assert overrides["web-search-deepseek"] == {"id": "web-search-deepseek", "disabled": True}
+    assert overrides["web"] == {"id": "web", "config": {"searchProvider": "deepbridge-website"}}
+    assert overrides["session-persistence-jsonl"]["disabled"] is True
+    entries = {row["id"]: row for group in value for row in group.get("insert", [])}
+    assert Path(entries["deepbridge-session-persistence"]["name"]).name == "persistence.mjs"
+    assert Path(entries["deepbridge-website-search"]["name"]).parent.name == "website-search"
     assert Path(entries["deepbridge-target-browser"]["name"]).parent.name == "target-browser"
     assert Path(entries["deepbridge-recovery-ui"]["name"]).parent.name == "recovery-ui"
     cleanup = entries["deepbridge-chat-cleanup"]

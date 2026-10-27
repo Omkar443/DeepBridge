@@ -111,7 +111,12 @@ def test_overlay_registers_bundled_provider_without_replacing_project_discovery(
     path = tmp_path / "overlay.json"
     deepbridge.harness_overlay(path, deepbridge.parser().parse_args([]), 900, tmp_path / "presets")
     rows = json.loads(path.read_text())
-    provider = next(row for row in rows[5]["insert"] if row["id"] == "deepbridge-bundled-skills")
+    provider = next(
+        row
+        for group in rows
+        for row in group.get("insert", [])
+        if row["id"] == "deepbridge-bundled-skills"
+    )
     assert provider["config"] == {
         "providerName": "deepbridge-bundled",
         "includeDefaultRoots": False,

@@ -1,4 +1,6 @@
 import json
+import os
+import subprocess
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from types import SimpleNamespace
@@ -12,6 +14,30 @@ from app.main import create_app
 from app.offline_rehearsal import CASES, OfflineRehearsals
 from app.target_audit import AuditStore, digest
 from tests.fakes import fake_lifespan
+
+
+def test_windows_junction_cannot_read_or_remove_another_stores_fixture(tmp_path):
+    if os.name != "nt":
+        pytest.skip("NTFS junction regression")
+    outside = OfflineRehearsals(tmp_path / "outside")
+    saved = outside.create("disconnect", {"kind": "example"})
+    inside = OfflineRehearsals(tmp_path / "inside")
+    inside.directory.mkdir()
+    link = inside.directory / saved["id"]
+    target = outside.directory / saved["id"]
+    subprocess.run(
+        ["cmd.exe", "/c", "mklink", "/J", str(link), str(target)], check=True, capture_output=True
+    )
+    try:
+        for operation in (
+            lambda: inside.load(saved["id"]),
+            lambda: inside.remove(saved["id"], saved["sha256"]),
+        ):
+            with pytest.raises(GatewayError, match="Linked|ownership"):
+                operation()
+        assert (target / "fixture.json").is_file() and (target / "record.har").is_file()
+    finally:
+        link.rmdir()  # Remove the junction entry itself; never recurse through it.
 
 
 def test_capture_sanitization_preserves_only_structure_and_receipt_provenance(tmp_path):
@@ -61,6 +87,76 @@ def test_fixture_integrity_and_interrupted_receipts_never_auto_replay(tmp_path):
     path.write_text(path.read_text().replace("Offline rehearsal", "Changed page"))
     with pytest.raises(GatewayError, match="integrity"):
         service.load(fixture["id"])
+
+
+@pytest.mark.parametrize("damage", ["invalid_json", "missing_har", "missing_metadata"])
+def test_corrupt_fixture_can_be_previewed_and_retired_without_running(tmp_path, damage):
+    service = OfflineRehearsals(tmp_path / "rehearsals")
+    fixture = service.create("disconnect", {"kind": "example"})
+    root = service.directory / fixture["id"]
+    if damage == "invalid_json":
+        (root / "record.har").write_text("{broken")
+    else:
+        (root / ("record.har" if damage == "missing_har" else "fixture.json")).unlink()
+    assert service.catalog()["fixtures"][0]["state"] == "integrity_failed"
+    preview = service.preview(fixture["id"])
+    assert preview["recovery"] and preview["fixture"]["files"]
+    with pytest.raises(GatewayError):
+        service.remove(fixture["id"], fixture["sha256"])
+    assert service.remove(fixture["id"], preview["sha256"])["state"] == "removed"
+    assert not root.exists()
+
+
+def test_retirement_preview_retains_unrecognized_files(tmp_path):
+    service = OfflineRehearsals(tmp_path / "rehearsals")
+    fixture = service.create("disconnect", {"kind": "example"})
+    path = service.directory / fixture["id"] / "authored.txt"
+    path.write_text("preserve")
+    with pytest.raises(GatewayError, match="Unrecognized"):
+        service.remove(fixture["id"], fixture["sha256"])
+    assert path.read_text() == "preserve"
+
+
+@pytest.mark.parametrize("failed_write", [1, 2])
+async def test_receipt_write_failure_never_claims_phantom_work_or_undurable_pass(
+    tmp_path, monkeypatch, failed_write
+):
+    import app.offline_rehearsal as module
+
+    service = OfflineRehearsals(tmp_path / "rehearsals")
+    fixture = service.create("disconnect", {"kind": "example"})
+
+    async def local_replay(_):
+        return {"state": "passed"}
+
+    monkeypatch.setattr(service, "replay", local_replay)
+    real_write, writes = module.write_text, 0
+
+    def fail_once(*args, **kwargs):
+        nonlocal writes
+        writes += 1
+        if writes == failed_write:
+            raise OSError("Synthetic receipt failure")
+        return real_write(*args, **kwargs)
+
+    monkeypatch.setattr(module, "write_text", fail_once)
+    if failed_write == 1:
+        with pytest.raises(GatewayError) as error:
+            await service.start(fixture["id"], fixture["sha256"])
+        assert error.value.status == 503
+        assert service.receipts == {} and not service.running and not service.jobs()
+    else:
+        await service.start(fixture["id"], fixture["sha256"])
+        await service.close()
+        assert service.receipts[fixture["id"]]["state"] == "interrupted"
+        assert service.storage_warning and not service.running
+        assert (
+            OfflineRehearsals(service.directory).receipts[fixture["id"]]["state"] == "interrupted"
+        )
+    await service.start(fixture["id"], fixture["sha256"])
+    await service.close()
+    assert service.receipts[fixture["id"]]["state"] == "passed"
+    assert OfflineRehearsals(service.directory).receipts[fixture["id"]]["state"] == "passed"
 
 
 @pytest.mark.browser

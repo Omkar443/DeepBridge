@@ -76,6 +76,12 @@ pending target login sessions.
 Damaged/unreadable checkpoint and archive states remain visible for inspection.
 Nothing in the workbench automatically resends an interrupted submission.
 
+The owned JSONL adapter classifies only validated presentation-only DeepBridge
+recovery records. Existing logs are interpreted in memory without rewriting bytes;
+new records carry the supported ignorable envelope. Other unknown required events
+still fail closed. This adapter is pinned to the validated SDK's persistence
+layout and is supplied through the managed DeepBridge composition.
+
 ## Verification and maintenance
 
 Use registered maintenance areas 4, 6, 7, 8, 9, 11 and 12 for these changes. Run
@@ -95,6 +101,12 @@ Select workspace discovery or a loaded session to inspect actual availability.
 Same-named skills can take precedence; the panel shows the effective version.
 Legacy versions fingerprint the definition; evaluated versions cover the entire
 bundle. Dependency presence and runtime versions are displayed.
+
+Malformed evaluation receipts show a warning instead of stopping gateway startup.
+Their original bytes are quarantined before a new explicit evaluation replaces
+them. Promotion transactions preserve a verified previous bundle across process
+interruption. Ambiguous or locally edited transactions remain for inspection;
+startup does not overwrite user edits to force recovery.
 
 The seven added web skills ship as candidates, bringing the bundled total to 122.
 Startup and `--skills-sync` exclude them from automatic copying and preserve
@@ -124,7 +136,8 @@ Spending uses your configured estimate per request, not a provider invoice.
 
 **Retest & reports** compares captured observations without sending requests.
 It checks immutable evidence hashes, snapshots, scope, exact method/path,
-completeness and current context. Retests require the same proven actor; identity
+request bodies and captured noncredential headers, completeness and current
+context. Retests require the same proven actor; identity
 comparisons require distinct actors and cannot establish a fix. Authenticated
 observations need complete account GET proof in the same snapshot and within
 five minutes, using a JSON pointer to a stable subject. Labels alone do not prove identity.
@@ -164,3 +177,9 @@ and trace ID. Runs are bounded to 30 seconds, visible in Activity and included i
 the update idle gate. Restarted runs become interrupted without automatic replay.
 Hash-bound fixtures remain private under `.data/operations/rehearsals/`, limited
 to 100 and a 32 MiB budget. **Remove local fixture** preserves original evidence.
+
+Corrupt or incomplete fixtures can be inspected through a metadata-only retirement
+preview. Its hashes bind removal to the current owned files. Corrupt content never
+runs; Windows junctions, linked paths and unrecognized files are retained for
+manual review. A failed receipt save cannot report a durable pass or a running
+task that was never created. Storage warnings remain visible for inspection.

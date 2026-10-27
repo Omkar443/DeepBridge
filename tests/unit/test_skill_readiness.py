@@ -11,6 +11,33 @@ from app.skill_readiness import SkillReadiness, bundle_version
 ROOT = Path(__file__).resolve().parents[2]
 
 
+@pytest.mark.parametrize(
+    "payload",
+    [
+        [],
+        None,
+        3,
+        "bad",
+        {"owned-check": []},
+        {"owned-check": {"state": "passed", "version": "a" * 64, "cases": "2"}},
+    ],
+)
+async def test_malformed_receipts_do_not_block_startup_and_are_preserved(tmp_path, payload):
+    readiness, bundle = laboratory(tmp_path)
+    readiness.directory.mkdir()
+    path = readiness.directory / "receipts.json"
+    original = json.dumps(payload).encode()
+    path.write_bytes(original)
+    loaded = SkillReadiness(readiness.root, personal=[], directory=readiness.directory)
+    assert loaded.receipt_warning and not loaded.running and loaded.receipts == {}
+    assert path.read_bytes() == original
+    await loaded.start("owned-check", bundle_version(bundle))
+    await loaded.close()
+    assert loaded.receipts["owned-check"]["state"] == "passed"
+    backups = list(readiness.directory.glob("receipts.quarantine-*.json"))
+    assert len(backups) == 1 and backups[0].read_bytes() == original
+
+
 def laboratory(tmp_path):
     root = tmp_path / "source"
     bundle = root / "harness/skills/owned-check"

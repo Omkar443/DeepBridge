@@ -73,14 +73,21 @@ def main():
     linux_work = linux(work)
     entry = "/home/RootGhostX/.npm-global/lib/node_modules/@deepseek-ai/dsh/lib/bin.js"
     shutil.copyfile(ROOT / "scripts/recovery_ui_fixture.mjs", work / "runner.mjs")
-    plugin = linux(ROOT / "harness/recovery-ui/index.mjs")
+    shutil.copytree(ROOT / "harness/recovery-ui", work / "recovery-ui")
+    plugin = linux_work + "/recovery-ui/index.mjs"
     patch = [
+        {"id": "session-persistence-jsonl", "disabled": True},
         {
             "id": "web-app",
             "config": {"openBrowser": False, "printUrl": False, "surfaceContext": False},
         },
         {
             "insert": [
+                {
+                    "id": "deepbridge-session-persistence",
+                    "name": linux_work + "/recovery-ui/persistence.mjs",
+                    "config": {"root": linux_work + "/home/sessions"},
+                },
                 {"id": "deepbridge-recovery-ui", "name": plugin},
                 {
                     "id": "recovery-ui-fixture",

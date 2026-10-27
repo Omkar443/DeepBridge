@@ -37,3 +37,10 @@ Skill readiness, shared budgets, retest reports, offline rehearsal and chat
 cleanup have separate native settings sections. Rebuild generated clients with
 `scripts/build_operations_ui.mjs` and `build_chat_cleanup_ui.mjs` after presentation
 changes. The installed-SDK browser check covers navigation and controls for all sections.
+
+Run `node scripts/check_recovery_persistence.mjs /absolute/path/to/dsh/lib/bin.js`
+after persistence changes. It uses disposable plain/compressed logs to verify
+legacy byte preservation, new-log readability with the stock reader, malformed
+recovery refusal and refusal of unrelated unknown required events. The owned
+`recovery-ui/persistence.mjs` adapter depends on pinned backend hooks; do not
+upgrade the SDK or mutate its global known-event set to suppress a read error.

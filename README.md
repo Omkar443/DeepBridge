@@ -10,6 +10,9 @@ Harness customizations**. Clone it on another Windows PC and follow
 The integrated application requires Windows with WSL2. It is not a native macOS
 or Linux-only installer.
 
+The **0.7.1** stability release repairs the 18 audited cleanup/operations issues.
+See [release notes](RELEASE_NOTES.md) for fixes, compatibility and validation limits.
+
 | Included source | What installation restores |
 |---|---|
 | `app/`, `deepbridge.py`, `seekbridge.py` | Gateway, Windows/WSL launcher, browser controls, update and recovery services |

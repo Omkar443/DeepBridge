@@ -6,12 +6,13 @@ import {promisify} from 'node:util';
 import {fileURLToPath} from 'node:url';
 import {hash,namespace} from './trace.mjs';
 import {lastConfirmedAction} from './archive.mjs';
-import {nativeSkillSnapshot,promoteSkill} from './skills.mjs';
+import {nativeSkillSnapshot,promoteSkill,recoverPromotions} from './skills.mjs';
 export const name='deepbridge-operations';
 export const inject=['webServer','connection','agents','sessions','jobs','sessionPersistence','skills'];
 export function apply(ctx,config) {
   if(!/^http:\/\/127\.0\.0\.1:\d+$/.test(config.gateway))throw Error('Operations requires the owned gateway.');
   mkdirSync(config.stateRoot,{recursive:true,mode:0o700});
+  let promotionRecovery=recoverPromotions(config);
   const pending=join(config.stateRoot,'update-request.json'),draining=join(config.stateRoot,'draining');
   const idle=()=>!ctx.agents.list().some(a=>a.status!=='idle'||a.inbox.nextTurn.length||a.inbox.nextStep.length)&&
     !allJobs(ctx).some(j=>['running','stopping'].includes(j.status));
@@ -33,8 +34,9 @@ export function apply(ctx,config) {
     if(body.op==='budgets')return gateway('budgets');
     if(body.op==='save_budget')return gateway('budgets/policy',body.change);
     if(body.op==='skills'){
+      promotionRecovery=recoverPromotions(config);
       const [value,native]=await Promise.all([gateway('skills'),nativeSkillSnapshot(ctx,config,body.session_id)]);
-      return {...value,native};
+      return {...value,native,promotion_recovery:promotionRecovery};
     }
     if(body.op==='evaluate_skill')return gateway('skills/evaluate',{name:body.name,version:body.version});
     if(body.op==='promote_skill'){

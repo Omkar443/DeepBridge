@@ -1,4 +1,4 @@
-import {mkdirSync,readFileSync,writeFileSync,linkSync,unlinkSync,existsSync,openSync,closeSync,fsyncSync} from 'node:fs';
+import {mkdirSync,readFileSync,writeFileSync,linkSync,unlinkSync,existsSync,openSync,closeSync,fsyncSync,renameSync} from 'node:fs';
 import {join} from 'node:path';
 import {randomBytes} from 'node:crypto';
 import {hash,inventory} from './storage.mjs';
@@ -12,6 +12,12 @@ export function apply(ctx,config) {
   mkdirSync(config.stateRoot,{recursive:true,mode:0o700});
   const plans=new Map();let committing=false;
   const requestFile=join(config.stateRoot,'request.json');
+  function receipt(id,value) {
+    const target=join(config.stateRoot,id+'.json'),temporary=target+'.'+randomBytes(8).toString('hex');
+    const fd=openSync(temporary,'wx',0o600);
+    try{writeFileSync(fd,JSON.stringify({id,...value}));fsyncSync(fd);}finally{closeSync(fd);}
+    try{renameSync(temporary,target);}finally{if(existsSync(temporary))unlinkSync(temporary);}
+  }
   ctx.on('agent/pre-step',(_event,next)=>{
     if(existsSync(requestFile)) throw Error('Chat cleanup is reconnecting Harness. Retry after it completes.');
     return next();
@@ -99,9 +105,15 @@ export function apply(ctx,config) {
         if(JSON.stringify(fresh)!==JSON.stringify(plan.local)) throw Error('Chat storage changed; preview again.');
         idle();
         if(plan.mode==='cache') {
-          const result=await gateway('commit',{token:plan.remote.token});
-          result.cache_records_removed=await clearLiveCache(ctx,plan.headers.map(h=>h.id));
-          plans.delete(body.id);return result;
+          receipt(plan.id,{state:'running',mode:'cache'});
+          try {
+            const result=await gateway('commit',{token:plan.remote.token});
+            result.cache_records_removed=await clearLiveCache(ctx,plan.headers.map(h=>h.id));
+            receipt(plan.id,{...result,mode:'cache'});plans.delete(body.id);return result;
+          }catch(error){
+            try{receipt(plan.id,{state:'unverified',mode:'cache',error:'Inspect the cache cleanup receipt before another cleanup.'});}catch{}
+            throw error;
+          }
         }
         const request={version:1,id:plan.id,mode:plan.mode,headers:plan.headers,
           inventory:plan.local,keep,gatewayToken:plan.remote.token,createdAt:Date.now()};
@@ -122,9 +134,11 @@ export function apply(ctx,config) {
     if(req.method!=='POST'||!/^application\/json(?:;|$)/i.test(req.headers['content-type']||'')) {
       res.writeHead(405);res.end('{}');return;
     }
+    let body;
     try {
       let raw='';for await(const chunk of req){raw+=chunk;if(Buffer.byteLength(raw)>32768)throw Error('Cleanup request too large.');}
-      const result=await dispatch(JSON.parse(raw));res.end(JSON.stringify(result));
-    } catch(error){res.writeHead(409);res.end(JSON.stringify({error:error.message==='Unexpected end of JSON input'?'Invalid cleanup request.':String(error.message).slice(0,400)}));}
+      body=JSON.parse(raw);const result=await dispatch(body);res.end(JSON.stringify(result));
+    } catch(error){res.writeHead(409);res.end(JSON.stringify({error:error.message==='Unexpected end of JSON input'?'Invalid cleanup request.':String(error.message).slice(0,400),
+      ...(body?.op==='commit'&&plans.has(body.id)&&!existsSync(requestFile)&&!existsSync(join(config.stateRoot,body.id+'.json'))?{accepted:false}:{})}));}
   }}));
 }

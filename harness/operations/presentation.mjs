@@ -8,21 +8,22 @@ export function installOperationsUI(ctx,React,ui,extraSections=[]) {
   function Panel({close}){
     const [tab,setTab]=React.useState('activity'),[data,setData]=React.useState(null),[error,setError]=React.useState('');
     const [notice,setNotice]=React.useState(''),[busy,setBusy]=React.useState(false),[recovery,setRecovery]=React.useState(null);
+    const [snapshotError,setSnapshotError]=React.useState(''),[recoveryError,setRecoveryError]=React.useState('');
     const [inspected,setInspected]=React.useState(null),[confirmed,setConfirmed]=React.useState(false);
     React.useEffect(()=>{
       let alive=true,timer;
-      async function poll(){try{const value=await request({op:'snapshot'});if(alive){setData(value);setError('');}}
-        catch(e){if(alive)setError(e.message+' Displayed status may be stale.');}
+      async function poll(){try{const value=await request({op:'snapshot'});if(alive){setData(value);setSnapshotError('');}}
+        catch(e){if(alive)setSnapshotError(e.message+' Displayed status may be stale.');}
         finally{if(alive)timer=setTimeout(poll,2000);}}
       poll();return()=>{alive=false;clearTimeout(timer);};
     },[]);
     React.useEffect(()=>{
       if(tab!=='recovery')return;let alive=true,timer;
-      async function poll(){try{const value=await request({op:'recovery'});if(alive)setRecovery(value);}
-        catch(e){if(alive)setError(e.message);}finally{if(alive)timer=setTimeout(poll,4000);}}
+      async function poll(){try{const value=await request({op:'recovery'});if(alive){setRecovery(value);setRecoveryError('');}}
+        catch(e){if(alive)setRecoveryError(e.message+' Recovery receipts are unavailable or stale.');}finally{if(alive)timer=setTimeout(poll,4000);}}
       poll();return()=>{alive=false;clearTimeout(timer);};
     },[tab]);
-    async function action(body){setBusy(true);setNotice('');try{const value=await request(body);setNotice(value.state||'Done');return value;}
+    async function action(body){setBusy(true);setNotice('');setError('');try{const value=await request(body);setNotice(value.state||'Done');return value;}
       catch(e){setError(e.message);}finally{setBusy(false);}}
     async function inspect(item){setConfirmed(false);const value=await action({op:'recover',action:{operation:'inspect',target:item.target,action_id:item.action_id}});if(value)setInspected(value);}
     function activity(){return h(React.Fragment,null,
@@ -48,7 +49,7 @@ export function installOperationsUI(ctx,React,ui,extraSections=[]) {
         ui.button('Activate when idle',()=>action({op:'queue_update',candidate:data.update.candidate}),busy||data.update.state!=='validated'||data.update.pending),
         data.update.pending&&ui.button('Cancel pending update',()=>action({op:'cancel_update'}),busy)),
       ui.details('Version details',{running:data.update.running,disk:data.update.disk,native:data.native.version,result:data.update.result}));}
-    function recover(){if(!recovery)return ui.empty('Loading receipts…');return h(React.Fragment,null,
+    function recover(){if(!recovery)return ui.empty(recoveryError?'Recovery receipts are unavailable. Retrying…':'Loading receipts…');return h(React.Fragment,null,
       ui.actions(ui.button('Show provider login window',()=>action({op:'recover',action:{operation:'provider_focus'}}),busy)),
       recovery.checkpoint_error&&ui.status('Some checkpoints need inspection. Originals are preserved.',true),
       h('h3',null,'Conversation continuity'),...recovery.continuity.map(item=>{
@@ -70,7 +71,7 @@ export function installOperationsUI(ctx,React,ui,extraSections=[]) {
       recovery.interrupted_requests.length>0&&ui.details('Interrupted requests',recovery.interrupted_requests));}
     const tabs=h('div',{className:'db-tabs',role:'tablist','aria-label':'DeepBridge views'},...[
       ['activity','Activity'],['updates','Updates'],['recovery','Recovery']].map(([id,label])=>ui.button(label,()=>{setTab(id);setError('');},false,{key:id,role:'tab','aria-selected':tab===id})));
-    return ui.section('DeepBridge','Manage activity, updates and interrupted work.',tabs,ui.status(error,true),ui.status(notice),
+    return ui.section('DeepBridge','Manage activity, updates and interrupted work.',tabs,ui.status(snapshotError,true),tab==='recovery'&&ui.status(recoveryError,true),ui.status(error,true),ui.status(notice),
       !data?ui.empty('Loading status…'):tab==='activity'?activity():tab==='updates'?updates():recover());
   }
   const sections=[{id:'deepbridge',label:'DeepBridge',order:40,component:Panel},...extraSections.map(section=>({...section,component:section.create(request)}))];

@@ -1,5 +1,41 @@
 # Validation status — 2026-10-27
 
+## 0.7.1 audited stability repairs
+
+All 18 audit findings have targeted repairs and regressions, described in
+[RELEASE_NOTES.md](RELEASE_NOTES.md). The first complete release run exposed one
+obsolete positional overlay assertion; provider lookup now checks semantic IDs,
+and all 39 adjacent skill/launcher/checker cases passed after that correction.
+The complete final suite passed **821 tests**, with two remote integration tests
+deselected, in **711.30 seconds**. No failing case remained in that run.
+
+All **92 JavaScript tests** pass. Repository Ruff lint and formatting pass.
+Ten actual pinned-SDK persistence cases pass for plain/compressed logs, empty
+sessions, malformed notices, new ignorable records and unrelated unknown-event
+refusal. A read-only check of the user's affected stored chat restored 45 events
+and three recovery notices without changing the original log's file hash.
+
+The expanded native Settings fixture passed with zero page errors or model
+requests. It deliberately lost accepted delete/cache cleanup responses, rejected
+the initial archive listing, failed Recovery independently from Activity, selected
+and reselected the budget placeholder, recovered Retest/Rehearsal polls, redacted
+quoted JSON credentials, retired a corrupt fixture, downloaded a reviewed report
+and checked narrow layout. Original-project/output preservation checks passed.
+A separate native conversation fixture rendered four notices and survived reload.
+
+The managed 0.7.1 activation completed with matching native/gateway fingerprint
+`81224007117db03efbd6b8e72ccbd486c1ab505052b6dda7accd6d1648d71b36`.
+Read-only live verification showed **22 archived chats available**, readable
+Recovery, all six owned Settings sections and zero page errors. All **122 skills**
+remained available with the seven promoted versions unchanged and no blocked
+promotion transaction. Fingerprinted configuration and continuity files remained
+unchanged. No real archived chat was deleted to validate the release.
+
+The normal and adversarial checks use disposable data and local services.
+Storage-failure, NTFS-junction, process-exit and long-turn regressions exercise
+the audited failures without changing original private evidence. These results
+do not claim that arbitrary future failures or provider changes are impossible.
+
 ## Native Settings and remaining operations features
 
 Activity, updates, recovery and chat cleanup now live inside native Settings,

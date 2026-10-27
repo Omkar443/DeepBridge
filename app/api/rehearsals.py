@@ -65,10 +65,7 @@ async def create(body: Create, request: Request):
 
 @router.post("/preview")
 async def preview(body: Fixture, request: Request):
-    from app.target_audit import digest
-
-    value = service(request).load(body.id)
-    return {"id": body.id, "sha256": digest(value), "fixture": value}
+    return service(request).preview(body.id)
 
 
 @router.post("/run")

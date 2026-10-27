@@ -3,6 +3,12 @@
 Open **Settings → Chat cleanup** in Harness. Archive a chat from
 its normal menu first; select up to 50 archived chats here, then preview.
 
+Failed discovery is shown as unavailable, not as an empty archive. Cleanup saves
+the known receipt ID before dispatch. If an accepted reply is lost, it inspects
+that receipt without resubmitting. Cache-only cleanup also has a durable native
+receipt. An unverified outcome retains its ID and blocks another preview until
+the existing result is inspected; never infer failure from a disconnected UI.
+
 - **Delete chat and temporary data** retires native conversation files,
   project-archive events/cursors/checkpoint and manifest, matching main/search
   continuity records, completed context-transfer sources/receipts, and native

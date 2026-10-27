@@ -54,21 +54,57 @@ class SkillReadiness:
         self.directory = Path(directory or self.root / ".data/operations/skill-evaluations")
         self.browser = browser
         self.tasks, self.receipts = {}, {}
+        self.receipt_warning = None
+        self._quarantine_bytes = None
+        self._quarantine_path = None
+        self._receipt_blocked = False
         self.cache, self.cache_at = None, 0
         path = self.directory / "receipts.json"
-        if path.exists() and not path.is_symlink() and path.stat().st_size < 262144:
+        if path.exists():
+            raw = None
             try:
-                values = json.loads(path.read_text())
-                self.receipts = {
-                    name: value
+                if path.is_symlink() or path.stat().st_size >= 262144:
+                    raise ValueError("Unsupported receipt storage")
+                raw = path.read_bytes()
+                values = json.loads(raw)
+                if not isinstance(values, dict) or any(
+                    not SKILL_NAME.fullmatch(name) or not self.valid_receipt(value)
                     for name, value in values.items()
-                    if SKILL_NAME.fullmatch(name) and isinstance(value, dict)
-                }
+                ):
+                    raise ValueError("Invalid receipt structure")
+                self.receipts = values
                 for value in self.receipts.values():
                     if value.get("state") == "running":
                         value["state"] = "interrupted"
             except (OSError, ValueError, TypeError):
                 self.receipts = {}
+                self._quarantine_bytes = raw
+                self._receipt_blocked = raw is None
+                self.receipt_warning = (
+                    "Stored skill evaluations need review. Previous state is retained; "
+                    "evaluate the exact skill version again before promotion."
+                )
+
+    @staticmethod
+    def valid_receipt(value):
+        return (
+            isinstance(value, dict)
+            and value.get("state") in {"running", "passed", "failed", "blocked", "interrupted"}
+            and isinstance(value.get("version"), str)
+            and re.fullmatch(r"[a-f0-9]{64}", value["version"]) is not None
+            and ("cases" not in value or (type(value["cases"]) is int and value["cases"] >= 0))
+            and (
+                "positive_negative_controls" not in value
+                or type(value["positive_negative_controls"]) is bool
+            )
+            and (
+                "dependencies" not in value
+                or (
+                    isinstance(value["dependencies"], list)
+                    and all(isinstance(item, dict) for item in value["dependencies"])
+                )
+            )
+        )
 
     @property
     def running(self):
@@ -176,10 +212,40 @@ class SkillReadiness:
             ):
                 evaluation = {**evaluation, "state": "dependencies_changed"}
             result.append({**row, "evaluation": evaluation})
-        return {"items": result, "running": self.running, "automatic_execution": False}
+        return {
+            "items": result,
+            "running": self.running,
+            "automatic_execution": False,
+            "receipt_warning": self.receipt_warning,
+        }
 
-    def save(self):
-        write_text(self.directory / "receipts.json", json.dumps(self.receipts))
+    def save(self, receipts=None):
+        if self._receipt_blocked:
+            raise GatewayError(
+                "skill_storage_unavailable",
+                "Review unreadable skill receipt storage before evaluation.",
+                503,
+            )
+        path = self.directory / "receipts.json"
+        if self._quarantine_bytes is not None:
+            if path.read_bytes() != self._quarantine_bytes:
+                raise GatewayError(
+                    "skill_storage_conflict",
+                    "Skill receipts changed. Reopen the service before evaluation.",
+                    409,
+                )
+            if self._quarantine_path is None:
+                self.directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+                backup = self.directory / ("receipts.quarantine-" + uuid4().hex + ".json")
+                with backup.open("xb") as handle:
+                    handle.write(self._quarantine_bytes)
+                    handle.flush()
+                    os.fsync(handle.fileno())
+                self._quarantine_path = backup
+        values = self.receipts if receipts is None else receipts
+        write_text(path, json.dumps(values))
+        self.receipts = values
+        self._quarantine_bytes = None
         self.cache_at = 0
 
     async def start(self, name, expected):
@@ -197,16 +263,31 @@ class SkillReadiness:
             "started_at": time.time(),
             "trace_id": uuid4().hex,
         }
-        self.receipts[name] = value
-        self.save()
+        try:
+            self.save({**self.receipts, name: value})
+        except OSError:
+            raise GatewayError(
+                "skill_storage_unavailable",
+                "Evaluation was not started because its receipt could not be saved.",
+                503,
+            ) from None
 
         async def evaluate():
             try:
                 result = await asyncio.to_thread(self.run_lab, name, expected)
             except Exception:
                 result = {"state": "failed", "reason": "lab_failed_or_timed_out"}
-            self.receipts[name] = {**value, **result, "finished_at": time.time()}
-            self.save()
+            try:
+                self.save({**self.receipts, name: {**value, **result, "finished_at": time.time()}})
+            except (OSError, GatewayError):
+                self.receipts[name] = {
+                    **value,
+                    "state": "interrupted",
+                    "reason": "receipt_storage_unavailable",
+                }
+                self.receipt_warning = (
+                    "Evaluation result was not saved; promotion requires a new durable evaluation."
+                )
 
         self.tasks[name] = asyncio.create_task(evaluate(), name="skill-lab-" + name)
         return value

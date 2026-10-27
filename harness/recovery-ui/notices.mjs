@@ -25,3 +25,9 @@ export function publishRecovery(agent,value) {
   try {agent.session.append('deepbridge/recovery',notice);return true;}
   catch {return false;} // A presentation failure cannot interrupt model/tool ownership.
 }
+const resumedThrough=new WeakMap();
+export function publishProgress(agent){
+  if(agent?.session&&Number.isSafeInteger(agent.session.seq))
+    resumedThrough.set(agent.session,agent.session.seq-1);
+}
+export function recoveryResolved(session,seq){return (resumedThrough.get(session)??-1)>=seq;}

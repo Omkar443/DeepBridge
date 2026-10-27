@@ -20,6 +20,7 @@ PRODUCTION.md
 PROJECT_MEMORY.md
 README.md
 REASONING_INTEGRITY.md
+RELEASE_NOTES.md
 RELIABILITY.md
 REPOSITORY_TREE.txt
 SKILLS.md
@@ -207,6 +208,7 @@ harness/recovery-ui/client.js
 harness/recovery-ui/index.mjs
 harness/recovery-ui/notices.mjs
 harness/recovery-ui/package.json
+harness/recovery-ui/persistence.mjs
 harness/recovery-ui/presentation.mjs
 harness/search-guard/guard.mjs
 harness/search-guard/index.mjs
@@ -913,6 +915,7 @@ scripts/check_harness_search.mjs
 scripts/check_harness_session.mjs
 scripts/check_harness_skills.mjs
 scripts/check_prompt_entry.py
+scripts/check_recovery_persistence.mjs
 scripts/check_recovery_ui.py
 scripts/check_restart_continuity.py
 scripts/check_search_reuse_offline.mjs
@@ -949,6 +952,7 @@ scripts/wsl_bridge.py
 seekbridge.py
 tests/__init__.py
 tests/chat_cleanup.test.mjs
+tests/cleanup_reconciliation.test.mjs
 tests/conftest.py
 tests/context_integrity.test.mjs
 tests/fakes.py
@@ -957,10 +961,14 @@ tests/integration/test_live.py
 tests/operations.test.mjs
 tests/preflight.test.mjs
 tests/project_memory.test.mjs
+tests/promotion_recovery.test.mjs
 tests/recovery_ui.test.mjs
 tests/resource_lifecycle.test.mjs
 tests/restart_gateway_fixture.py
 tests/search_reuse.test.mjs
+tests/settings_errors.test.mjs
+tests/settings_harness.mjs
+tests/skill_catalog.test.mjs
 tests/source_read.test.mjs
 tests/stability_gateway_fixture.py
 tests/target_identities.test.mjs

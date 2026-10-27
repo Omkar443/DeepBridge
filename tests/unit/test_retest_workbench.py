@@ -7,12 +7,33 @@ import pytest
 from app.config import Settings
 from app.errors import GatewayError
 from app.main import create_app
-from app.retest_workbench import RetestWorkbench
+from app.retest_workbench import RetestWorkbench, scrub
 from app.target_audit import AuditStore
 from tests.fakes import fake_lifespan
 
 SID = "a" * 16
 OTHER = "b" * 16
+
+
+@pytest.mark.parametrize(
+    "note",
+    [
+        '{"access_token":"SYNTHETIC_ACCESS", "password":"SYNTHETIC_PASS with spaces"}',
+        "{'refresh_token': 'SYNTHETIC_REFRESH', 'client_secret':'SYNTHETIC_CLIENT'}",
+        'Authorization: "Bearer SYNTHETIC_AUTH with space"',
+        'api-key=SYNTHETIC_API; Cookie: "session=SYNTHETIC_COOKIE; more=value"',
+        '{"password":"SYNTHETIC_ESCAPED\\"still_secret"}',
+    ],
+)
+def test_common_copied_credential_assignments_are_removed_from_review_notes(note):
+    assert "SYNTHETIC_" not in scrub(note)
+
+
+def test_redaction_keeps_nonsecret_review_context():
+    assert (
+        scrub("Status 403 verified for the private object.")
+        == "Status 403 verified for the private object."
+    )
 
 
 @pytest.fixture
@@ -136,6 +157,43 @@ def test_changed_request_inputs_cannot_be_reviewed_as_a_fix(audit):
     result = RetestWorkbench(audit).compare(*values)
     assert not result["comparable"] and "fixed" not in result["allowed_outcomes"]
     assert "Captured request bodies differ." in result["reasons"]
+
+
+@pytest.mark.parametrize(
+    "changed",
+    [
+        {"User-Agent": "different-client"},
+        {"Content-Type": "text/plain"},
+        {"Origin": "https://other.invalid"},
+    ],
+)
+def test_changed_captured_headers_cannot_support_a_fixed_review(audit, changed):
+    before, after = pair(audit)
+    refs = []
+    for ref, headers in (
+        (before, {"User-Agent": "normal", "Content-Type": "application/json"}),
+        (after, {"User-Agent": "normal", "Content-Type": "application/json", **changed}),
+    ):
+        record = audit.evidence(ref["target"], ref["id"])
+        refs.append(
+            {"target": SID, "id": audit.capture(SID, {**record, "request_headers": headers})}
+        )
+    work = RetestWorkbench(audit)
+    result = work.compare(*refs)
+    assert not result["comparable"] and "fixed" not in result["allowed_outcomes"]
+    with pytest.raises(GatewayError):
+        work.review(*refs, "retest", "fixed", "Unexpected client denial", True)
+
+
+def test_header_case_differences_do_not_change_request_semantics(audit):
+    before, after = pair(audit)
+    refs = []
+    for ref, headers in ((before, {"User-Agent": "normal"}), (after, {"user-agent": "normal"})):
+        record = audit.evidence(ref["target"], ref["id"])
+        refs.append(
+            {"target": SID, "id": audit.capture(SID, {**record, "request_headers": headers})}
+        )
+    assert RetestWorkbench(audit).compare(*refs)["comparable"]
 
 
 def test_integrity_conflicts_and_expired_preview_refuse_export(audit):

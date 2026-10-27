@@ -20,6 +20,7 @@ export function apply(ctx,config) {
         const id='cleanup-fixture-'+suffix;
         const handle=await ctx.agents.create({sessionId:id,meta:{cwd:config.project}});handles.push(handle);
         handle.agent.session.append('user/message',createUserMessage({content:[{type:'text',text:'Synthetic cleanup fixture '+suffix}],source:{kind:'user'}}),{surfaceOp:'append'});
+        handle.agent.session.append('deepbridge/recovery',{reason:'waiting_login',attempt:1});
         await workspace.attachSession(id);
         await ctx.sessionController.rename({sessionId:id,title:'Archived cleanup fixture '+suffix});
         await ctx.sessions.flush(handle.agent.session);

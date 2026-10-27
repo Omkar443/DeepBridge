@@ -3,7 +3,7 @@ export function installCleanupUI(ctx,React,ui) {
   async function request(body) {
     const response=await fetch('/api/deepbridge-cleanup',{method:'POST',credentials:'same-origin',
       headers:{'Content-Type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(20000)});
-    const value=await response.json();if(!response.ok)throw Error(value.error||'Cleanup is unavailable.');return value;
+    const value=await response.json();if(!response.ok){const error=Error(value.error||'Cleanup is unavailable.');error.accepted=value.accepted;throw error;}return value;
   }
   const size=n=>n>=1024**2?(n/1024**2).toFixed(1)+' MiB':(n/1024).toFixed(1)+' KiB';
   function Cleanup({close}) {
@@ -11,11 +11,13 @@ export function installCleanupUI(ctx,React,ui) {
     const [mode,setMode]=React.useState('delete'),[plan,setPlan]=React.useState(null),[keep,setKeep]=React.useState([]);
     const [approved,setApproved]=React.useState(false),[busy,setBusy]=React.useState(false);
     const [error,setError]=React.useState(''),[result,setResult]=React.useState(null);
+    const [pending,setPending]=React.useState(null);
+    const [loaded,setLoaded]=React.useState(false);
     const mounted=React.useRef(true);
     React.useEffect(()=>{mounted.current=true;return ()=>{mounted.current=false;};},[]);
     async function load() {
-      setBusy(true);setError('');
-      try{const value=await request({op:'list'});setItems(value.items);}
+      setBusy(true);setError('');setLoaded(false);setItems([]);setIds([]);
+      try{const value=await request({op:'list'});setItems(value.items);setLoaded(true);}
       catch(e){setError(e.message);}finally{if(mounted.current)setBusy(false);}
     }
     async function preview() {
@@ -28,8 +30,11 @@ export function installCleanupUI(ctx,React,ui) {
       while(mounted.current&&Date.now()<deadline) {
         try {
           const value=await request({op:'status',id});
+          if(value.state==='unverified') {
+            setBusy(false);setPlan(null);setError('Cleanup outcome is unverified. Retain receipt '+id+' and inspect it before another cleanup.');return;
+          }
           if(!['pending','running'].includes(value.state)) {
-            setResult(value);setBusy(false);setPlan(null);setIds([]);
+            setResult(value);setBusy(false);setPlan(null);setIds([]);setPending(null);
             sessionStorage.removeItem('deepbridge-cleanup-pending');await load();return;
           }
         } catch { /* A confirmed deletion briefly reconnects the native host. */ }
@@ -39,16 +44,23 @@ export function installCleanupUI(ctx,React,ui) {
     }
     React.useEffect(()=>{
       const id=sessionStorage.getItem('deepbridge-cleanup-pending');
-      if(/^[a-f0-9]{32}$/.test(id||'')){setBusy(true);follow(id);}else load();
+      if(/^[a-f0-9]{32}$/.test(id||'')){setPending(id);setBusy(true);follow(id);}else load();
     },[]);
     async function commit() {
-      setBusy(true);setError('');
+      setBusy(true);setError('');const selected=plan;
       try {
-        const value=await request({op:'commit',id:plan.id,keep});
+        sessionStorage.setItem('deepbridge-cleanup-pending',selected.id);setPending(selected.id);
+        setPlan(null);setApproved(false);
+        const value=await request({op:'commit',id:selected.id,keep});
         if(value.state==='pending') {
-          sessionStorage.setItem('deepbridge-cleanup-pending',value.id);await follow(value.id);
-        } else {setResult(value);setPlan(null);setBusy(false);await load();}
-      } catch(e){setError(e.message+' Preview again before retrying.');setBusy(false);setApproved(false);}
+          await follow(selected.id);
+        } else {setPending(null);sessionStorage.removeItem('deepbridge-cleanup-pending');setResult(value);setBusy(false);await load();}
+      } catch(e){
+        if(sessionStorage.getItem('deepbridge-cleanup-pending')===selected.id&&e.accepted!==false) {
+          setError('Cleanup response was interrupted. Inspecting the saved receipt; do not submit deletion again.');await follow(selected.id);
+        } else {setPending(null);sessionStorage.removeItem('deepbridge-cleanup-pending');setError(e.message+' Preview again before retrying.');setBusy(false);}
+        setApproved(false);
+      }
     }
     const toggle=(values,value,set)=>set(values.includes(value)?values.filter(v=>v!==value):[...values,value]);
     const button=ui.button;
@@ -63,12 +75,14 @@ export function installCleanupUI(ctx,React,ui) {
           h('label',null,'Action ',h('select',{value:mode,disabled:busy,onChange:e=>setMode(e.target.value)},
             h('option',{value:'delete'},'Delete chat and temporary data'),h('option',{value:'cache'},'Clear temporary data; keep chat'))),
           h('p',null,'Archive a chat from its menu first, then select it here. Up to 50 chats per cleanup.'),
-          !items.length&&!busy?h('p',null,'No archived chats to clean.'):null,
+          !loaded&&!busy?h('p',null,'Archived chat listing is unavailable. Refresh after resolving the error.'):null,
+          loaded&&!items.length&&!busy?h('p',null,'No archived chats to clean.'):null,
           ...items.map(item=>h('label',{key:item.id,style:{display:'block',padding:'10px 0',borderBottom:'1px solid #8883'}},
             h('input',{type:'checkbox',checked:ids.includes(item.id),disabled:busy||(!ids.includes(item.id)&&ids.length>=50),
               onChange:()=>toggle(ids,item.id,setIds)}),' ',item.title,' · ',size(item.bytes),
             h('small',{style:{display:'block',marginLeft:22}},item.project))),
-          h('div',{style:{marginTop:16,display:'flex',gap:8}},button('Preview cleanup',preview,busy||!ids.length),button('Refresh',load,busy))),
+          h('div',{style:{marginTop:16,display:'flex',gap:8}},button('Preview cleanup',preview,busy||!loaded||!!pending||!ids.length),button('Refresh',load,busy),
+            pending&&button('Inspect cleanup status',()=>{setBusy(true);follow(pending);},busy))),
         plan&&h('div',null,
           h('p',null,plan.chats+' selected chat(s); '+size(plan.bytes)+' in removable files. '+plan.archivedEvents+' archive events.'),
           plan.reconnect&&h('p',null,'Permanent deletion briefly reconnects Harness. All agents, queued prompts and background jobs must be idle.'),

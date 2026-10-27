@@ -46,6 +46,8 @@ def main():
     retest = RetestWorkbench(audit)
     audit_lock = threading.RLock()
     rehearsals = OfflineRehearsals(work / "rehearsals")
+    broken = rehearsals.create("disconnect", {"kind": "example"})
+    (rehearsals.directory / broken["id"] / "record.har").write_text("{broken synthetic HAR")
 
     # The native fixture checks settings transport/rendering. Real Chromium HAR
     # behavior is independently exercised by test_offline_rehearsal on Windows.
@@ -162,10 +164,7 @@ def main():
                     if op == "create":
                         value = rehearsals.create(body["case"], body["source"], audit)
                     elif op == "preview":
-                        from app.target_audit import digest
-
-                        selected = rehearsals.load(body["id"])
-                        value = {"id": body["id"], "sha256": digest(selected), "fixture": selected}
+                        value = rehearsals.preview(body["id"])
                     elif op == "run":
 
                         async def run_fixture():
@@ -307,7 +306,9 @@ def main():
             for p in (managed / "cleanup").glob("*.json")
             if p.name != "request.json"
         ]
-        completed = next((r for r in receipts if r.get("state") == "completed"), None)
+        completed = next(
+            (r for r in receipts if r.get("state") == "completed" and "kept_files" in r), None
+        )
         if completed:
             kept = list((managed / "cleanup/kept").rglob("result.txt"))
             archive = (

@@ -670,10 +670,26 @@ def harness_overlay(path, args, timeout, presets=None):
         )
         overlay.extend(
             [
+                {
+                    "id": "session-persistence-jsonl",
+                    "disabled": True,
+                },
                 {"id": "web-search-deepseek", "disabled": True},
                 {"id": "web", "config": {"searchProvider": "deepbridge-website"}},
                 {
                     "insert": [
+                        {
+                            "id": "deepbridge-session-persistence",
+                            "name": str((presets.parent / "recovery-ui/persistence.mjs").resolve()),
+                            "config": {
+                                "root": str(
+                                    Path(os.environ.get("DSH_HOME", str(Path.home() / ".dsh")))
+                                    .expanduser()
+                                    .resolve()
+                                    / "sessions"
+                                )
+                            },
+                        },
                         {
                             "id": "deepbridge-website-search",
                             "name": str((presets.parent / "website-search/index.mjs").resolve()),

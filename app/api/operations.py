@@ -43,10 +43,16 @@ async def drain(body: Candidate, request: Request):
         ) from None
     if not gateway_idle(app):
         return {"state": "waiting_for_idle"}
+    try:
+        app.state.updates.transition({"state": "draining", "candidate": body.candidate})
+    except OSError:
+        raise GatewayError(
+            "update_storage_unavailable",
+            "Update state could not be saved; gateway admission remains open.",
+            503,
+        ) from None
     app.state.scheduler.accepting = False
     app.state.requests.accepting = False
-    app.state.updates.value = {"state": "draining", "candidate": body.candidate}
-    app.state.updates.save()
     return {"state": "drained", "running": app.state.updates.releases.running}
 
 

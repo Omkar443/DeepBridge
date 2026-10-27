@@ -11,6 +11,8 @@ export function createFeatureSections(React,ui){
     const shown=rows.slice(page*20,(page+1)*20);
     return ui.section('Skills & labs','Inspect installed skills, actual session discovery and version-bound local evaluations.',
       ui.status(error,true),ui.status(notice),!data?ui.empty('Loading skill readiness…'):h(React.Fragment,null,
+        ui.status(data.receipt_warning,true),
+        data.promotion_recovery?.blocked.length>0&&ui.status('A retained skill promotion needs inspection. Previous files are preserved.',true),
         ui.field('Availability scope',h('select',{value:session,onChange:e=>setSession(e.target.value)},h('option',{value:''},'Workspace discovery'),...data.native.sessions.map(s=>h('option',{key:s.id,value:s.id},'Session '+ui.short(s.id))))),
         !data.native.discovery_complete&&ui.status('Skill discovery is incomplete. Availability is not confirmed.',true),
         h('div',{className:'db-grid'},ui.field('Find a skill',h('input',{type:'search',value:query,placeholder:'Skill name',onChange:e=>{setQuery(e.target.value);setPage(0);}})),
@@ -31,13 +33,13 @@ export function createFeatureSections(React,ui){
         h('p',{className:'db-muted'},'Evaluated versions cover every bundle resource; other versions identify the skill definition. Labs check local controls, not a remote target or model behavior.')));
   };}
   function budgets(request){return function Budgets(){
-    const [data,setData]=React.useState(null),[target,setTarget]=React.useState(''),[draft,setDraft]=React.useState(null);
+    const [data,setData]=React.useState(null),[target,setTarget]=React.useState(null),[draft,setDraft]=React.useState(null);
     const [revision,setRevision]=React.useState(null);
     const [error,setError]=React.useState(''),[notice,setNotice]=React.useState(''),[busy,setBusy]=React.useState(false);
     React.useEffect(()=>{let alive=true,timer;async function poll(){try{const value=await request({op:'budgets'});if(alive){setData(value);setError('');}}
       catch(e){if(alive)setError(e.message);}finally{if(alive)timer=setTimeout(poll,3000);}}poll();return()=>{alive=false;clearTimeout(timer);};},[]);
-    const item=data?.targets.find(row=>row.target===target)||(!target?data?.targets[0]:null);
-    React.useEffect(()=>{if(item){setDraft({...item.budget.policy});setRevision(item.budget.revision);}},[item?.target]);
+    const item=target===null?data?.targets[0]:data?.targets.find(row=>row.target===target);
+    React.useEffect(()=>{setDraft(item?{...item.budget.policy}:null);setRevision(item?item.budget.revision:null);},[item?.target]);
     async function save(){if(!item||!draft)return;setBusy(true);setError('');try{
       const value=await request({op:'save_budget',change:{target:item.target,revision,policy:draft}});
       setNotice('Shared limits saved. Existing usage is retained.');setDraft({...value.budget.policy});setRevision(value.budget.revision);setData(await request({op:'budgets'}));
@@ -48,7 +50,7 @@ export function createFeatureSections(React,ui){
       ui.status(error,true),ui.status(notice),!data?ui.empty('Loading target allowances…'):!data.targets.length?ui.empty('Declare a target through Harness to configure its shared limits.'):
       h(React.Fragment,null,ui.field('Target',h('select',{value:item?.target||'',onChange:e=>{setTarget(e.target.value);setDraft(null);setRevision(null);setNotice('');}},h('option',{value:''},'Choose a declared target'),
         ...data.targets.map(row=>h('option',{key:row.target,value:row.target},row.origin+' · '+row.accounts+' account(s)')))),
-        !item?ui.empty('This target closed. Choose a current target.'):h(React.Fragment,null,
+        !item?ui.empty(target?'This target closed. Choose a current target.':'Choose a declared target to inspect its shared limits.'):h(React.Fragment,null,
           ui.status(item.budget.policy.enabled?'Shared limits enforced':'Shared limits are not enabled'),
           h('div',{className:'db-metrics'},ui.metric('Requests remaining',item.budget.policy.enabled?item.budget.remaining.requests:'Unlimited'),
             ui.metric('Active transfers',item.budget.active),ui.metric('Body budget remaining',item.budget.policy.enabled?(item.budget.remaining.download_bytes/1024**2).toFixed(2)+' MiB':'Unlimited'),

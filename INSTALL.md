@@ -1,4 +1,4 @@
-# Install and reinstall DeepBridge 0.7.0
+# Install and reinstall DeepBridge 0.7.1
 
 DeepBridge runs the browser/gateway on Windows and Harness inside WSL2. This
 repository contains both programs' owned source and customizations, bundled
@@ -152,6 +152,12 @@ local and are excluded from Git. See [OPERATIONS.md](OPERATIONS.md) for scope an
 The associated tools, project memory and bundled skills load through the managed
 presets. Always start through `deepbridge` to get these customizations; starting
 a stock `dsh` profile independently does not apply the DeepBridge overlay.
+
+Version 0.7.1 includes the owned recovery-event persistence adapter for the pinned
+SDK. It reads earlier DeepBridge recovery notices without rewriting original chat
+logs, and marks new presentation-only records ignorable on disk. Start through
+DeepBridge after updating; do not delete unreadable session logs or edit installed
+SDK files. See [RELEASE_NOTES.md](RELEASE_NOTES.md) for the 18 audited repairs.
 
 ## 4. Everyday use
 

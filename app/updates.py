@@ -241,21 +241,39 @@ class UpdateState:
     def save(self):
         write_text(self.path, json.dumps(self.value))
 
+    def transition(self, value):
+        # Publish a state only after its durable write succeeds.
+        write_text(self.path, json.dumps(value))
+        self.value = value
+
+    def storage_failure(self):
+        self.value = {
+            "state": "validation_failed",
+            "candidate": None,
+            "reason": "state_storage_unavailable",
+        }
+
     async def stage(self):
         if self.value["state"] == "baseline_unavailable":
             return self.value
         if self.task and not self.task.done():
             return self.value
-        self.value = {"state": "validating", "candidate": None}
-        self.save()
+        try:
+            self.transition({"state": "validating", "candidate": None})
+        except OSError:
+            self.storage_failure()
+            return self.value
 
         async def validate():
             try:
                 candidate = await asyncio.to_thread(self.releases.stage)
-                self.value = {"state": "validated", "candidate": candidate}
+                result = {"state": "validated", "candidate": candidate}
             except Exception:
-                self.value = {"state": "validation_failed", "candidate": None}
-            self.save()
+                result = {"state": "validation_failed", "candidate": None}
+            try:
+                self.transition(result)
+            except OSError:
+                self.storage_failure()
 
         self.task = asyncio.create_task(validate(), name="update-validation")
         return self.value

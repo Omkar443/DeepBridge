@@ -1,4 +1,4 @@
-import {publishRecovery} from '../recovery-ui/notices.mjs';
+import {publishRecovery,publishProgress} from '../recovery-ui/notices.mjs';
 import {turnTrace} from '../operations/trace.mjs';
 import {CompactionEngine, CompactionId, compactCheckpointSource,
   toolPairingBalancedBefore, toolPairingBalancedAfter} from '@deepseek-ai/dsh-compaction';
@@ -261,6 +261,7 @@ export default class ProjectMemory extends CompactionEngine {
       session: sessionIdentity(store.project, agent.session.id), epoch,
       traceId:turnTrace(agent.session),
       onRecovery:notice=>publishRecovery(agent,notice),
+      onProgress:()=>publishProgress(agent),
       ...deadlineOptions(this.config, budget)});
     } catch (error) {
       if (options.signal?.aborted) throw error;

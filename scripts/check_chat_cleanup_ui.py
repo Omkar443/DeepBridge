@@ -20,6 +20,47 @@ async def verify(url, work):
         browser = await pw.chromium.launch(headless=True, channel="chromium", chromium_sandbox=True)
         try:
             page = await browser.new_page()
+            lost_cleanup_replies = 0
+            list_outage = True
+            poll_outages = {"retest": True, "rehearsals": True}
+            recovery_outage = True
+
+            async def lose_accepted_cleanup_reply(route):
+                nonlocal lost_cleanup_replies, list_outage
+                if route.request.post_data_json.get("op") == "list" and list_outage:
+                    list_outage = False
+                    return await route.fulfill(
+                        status=409,
+                        content_type="application/json",
+                        body=json.dumps({"error": "Synthetic stored-session unavailable"}),
+                    )
+                if route.request.post_data_json.get("op") == "commit":
+                    await route.fetch()
+                    lost_cleanup_replies += 1
+                    await route.abort()
+                else:
+                    await route.continue_()
+
+            await page.route("**/api/deepbridge-cleanup", lose_accepted_cleanup_reply)
+
+            async def temporary_operations_outage(route):
+                op = route.request.post_data_json.get("op")
+                if op == "recovery" and recovery_outage:
+                    return await route.fulfill(
+                        status=409,
+                        content_type="application/json",
+                        body=json.dumps({"error": "Synthetic Recovery unavailable"}),
+                    )
+                if poll_outages.get(op):
+                    poll_outages[op] = False
+                    return await route.fulfill(
+                        status=409,
+                        content_type="application/json",
+                        body=json.dumps({"error": "Synthetic polling outage " + op}),
+                    )
+                await route.continue_()
+
+            await page.route("**/api/deepbridge-operations", temporary_operations_outage)
             errors = []
             console = []
             page.on("pageerror", lambda error: errors.append(str(error)))
@@ -47,6 +88,12 @@ async def verify(url, work):
             )
             await page.get_by_role("button", name="Settings", exact=True).click(timeout=20000)
             await page.get_by_role("button", name="Chat cleanup", exact=True).click(timeout=20000)
+            await page.get_by_text("Synthetic stored-session unavailable", exact=True).wait_for()
+            assert not await page.get_by_text("No archived chats to clean.", exact=True).count()
+            assert await page.get_by_role(
+                "button", name="Preview cleanup", exact=True
+            ).is_disabled()
+            await page.get_by_role("button", name="Refresh", exact=True).click()
             await page.get_by_label(re.compile("Archived cleanup fixture A")).check(timeout=20000)
             await page.get_by_role("button", name="Preview cleanup", exact=True).click()
             await page.get_by_label(re.compile("Keep output:.*result.txt")).check(timeout=20000)
@@ -57,7 +104,9 @@ async def verify(url, work):
             ).check()
             await deletion.click()
             await page.get_by_text(re.compile(r"Cleanup completed[.]")).wait_for(timeout=120000)
-            assert not await page.get_by_label(re.compile("Archived cleanup fixture A")).count()
+            await page.get_by_label(re.compile("Archived cleanup fixture A")).wait_for(
+                state="detached", timeout=20000
+            )
             assert await page.get_by_label(re.compile("Archived cleanup fixture B")).count() == 1
             await page.get_by_label(re.compile("Archived cleanup fixture B")).check()
             await page.get_by_role("combobox").select_option("cache")
@@ -76,6 +125,10 @@ async def verify(url, work):
             cancel = page.get_by_role("button", name="Cancel pending update", exact=True)
             await cancel.click(timeout=20000)
             await page.get_by_role("tab", name="Recovery", exact=True).click()
+            await page.get_by_text(re.compile("Synthetic Recovery unavailable")).wait_for()
+            await page.wait_for_timeout(2500)
+            assert await page.get_by_text(re.compile("Synthetic Recovery unavailable")).is_visible()
+            recovery_outage = False
             await page.get_by_role("button", name="Inspect receipt", exact=True).click(
                 timeout=20000
             )
@@ -107,14 +160,23 @@ async def verify(url, work):
             )
             await page.get_by_label("Target", exact=True).select_option("c" * 16)
             assert await page.get_by_label("Requests per window", exact=True).input_value() == "12"
+            await page.get_by_label("Target", exact=True).select_option("")
+            assert not await page.get_by_label("Requests per window", exact=True).count()
+            await page.get_by_label("Target", exact=True).select_option("c" * 16)
+            assert await page.get_by_label("Requests per window", exact=True).input_value() == "12"
             await page.screenshot(path=str(ROOT / ".tmp/settings-budgets-preview.png"))
             await page.get_by_role("button", name="Retest & reports", exact=True).click()
+            await page.get_by_text("Synthetic polling outage retest", exact=True).wait_for()
+            await page.get_by_label("Baseline evidence", exact=True).wait_for(timeout=15000)
+            assert not await page.get_by_text("Synthetic polling outage retest", exact=True).count()
+            assert "\u00c2\u00b7" not in await page.locator(".db-settings").inner_text()
             await page.get_by_label("Baseline evidence", exact=True).select_option(index=2)
             await page.get_by_label("Later evidence", exact=True).select_option(index=1)
             await page.get_by_role("button", name="Compare evidence", exact=True).click()
             await page.get_by_label("Reviewed outcome", exact=True).select_option("fixed")
             await page.get_by_label("Review note", exact=True).fill(
-                "Verified the denial under the same anonymous conditions."
+                'Verified anonymous denial. {"access_token":"SYNTHETIC_SECRET", '
+                '"password":"SYNTHETIC_PASS"}'
             )
             await page.get_by_label(
                 "I verified the relevant conditions for this outcome.", exact=True
@@ -135,8 +197,24 @@ async def verify(url, work):
             document = json.loads(await asyncio.to_thread(Path(await download.path()).read_text))
             assert document["comparisons"][0]["outcome"] == "fixed"
             assert "fixture.invalid" not in json.dumps(document)
+            assert "SYNTHETIC_" not in json.dumps(document)
             await page.screenshot(path=str(ROOT / ".tmp/settings-retest-preview.png"))
             await page.get_by_role("button", name="Offline rehearsal", exact=True).click()
+            await page.get_by_text("Synthetic polling outage rehearsals", exact=True).wait_for()
+            await page.get_by_role("button", name="Inspect fixture", exact=True).wait_for(
+                timeout=10000
+            )
+            assert not await page.get_by_text(
+                "Synthetic polling outage rehearsals", exact=True
+            ).count()
+            await page.get_by_role("button", name="Inspect fixture", exact=True).click()
+            await page.get_by_text(re.compile("This fixture cannot run")).wait_for()
+            await page.get_by_label("I inspected this sanitized local fixture.", exact=True).check()
+            assert await page.get_by_role(
+                "button", name="Run local rehearsal", exact=True
+            ).is_disabled()
+            await page.get_by_role("button", name="Remove local fixture", exact=True).click()
+            await page.get_by_text("Local fixture removed.", exact=True).wait_for()
             await page.get_by_role("button", name="Create sanitized fixture", exact=True).click()
             await page.get_by_text("Sanitized fixture preview", exact=True).wait_for(timeout=15000)
             run = page.get_by_role("button", name="Run local rehearsal", exact=True)
@@ -159,6 +237,7 @@ async def verify(url, work):
             return {
                 "native_ui": True,
                 "confirmation_required": True,
+                "lost_cleanup_replies_reconciled": lost_cleanup_replies == 2,
                 "bulk_selection_available": True,
                 "deleted_chat_removed": True,
                 "other_chat_preserved": True,
@@ -173,6 +252,12 @@ async def verify(url, work):
                 "offline_rehearsal_settings": True,
                 "budget_target_switch_isolated": True,
                 "narrow_layout_no_overflow": True,
+                "failed_listing_not_empty": True,
+                "recovery_error_isolated": True,
+                "budget_placeholder_reselection": True,
+                "transient_errors_clear": True,
+                "corrupt_fixture_retirement": True,
+                "quoted_credential_redaction": True,
                 "page_errors": len(errors),
             }
         except Exception:

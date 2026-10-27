@@ -1,6 +1,7 @@
 """Bounded, isolated HAR rehearsals from private evidence structure or failure receipts."""
 
 import asyncio
+import hashlib
 import json
 import re
 import time
@@ -92,10 +93,33 @@ def make_har(body, status=200):
 
 
 class OfflineRehearsals:
+    def owned_path(self, *parts):
+        """Refuse links/reparse ancestors before touching private fixture storage."""
+        root = self.directory.absolute()
+        path = root.joinpath(*parts)
+        try:
+            if (
+                root.resolve() != root
+                or path.resolve() != path
+                or root.is_symlink()
+                or path.is_symlink()
+                or (hasattr(root, "is_junction") and root.is_junction())
+                or (hasattr(path, "is_junction") and path.is_junction())
+                or not (path == root or path.is_relative_to(root))
+            ):
+                fail("Linked or escaped rehearsal storage is retained for review.", 409)
+        except (OSError, RuntimeError):
+            fail("Rehearsal storage ownership could not be verified.", 409)
+        return path
+
     def __init__(self, directory=None):
         self.directory = Path(directory or ROOT / ".data/operations/rehearsals")
         self.tasks, self.receipts = {}, {}
-        path = self.directory / "receipts.json"
+        self.storage_warning = None
+        try:
+            path = self.owned_path("receipts.json")
+        except GatewayError:
+            return  # Keep the gateway available; storage operations refuse this root.
         if path.exists() and not path.is_symlink() and path.stat().st_size < 262144:
             try:
                 self.receipts = json.loads(path.read_text())
@@ -109,26 +133,36 @@ class OfflineRehearsals:
     def running(self):
         return any(not task.done() for task in self.tasks.values())
 
-    def save(self):
-        write_text(self.directory / "receipts.json", json.dumps(self.receipts))
+    def save(self, receipts=None):
+        values = self.receipts if receipts is None else receipts
+        write_text(self.owned_path("receipts.json"), json.dumps(values))
+        self.receipts = values
+        self.storage_warning = None
 
     def catalog(self, audit=None):
+        self.owned_path()
         fixtures = []
-        for path in sorted(self.directory.glob("*/fixture.json"), reverse=True)[:100]:
+        for path in sorted(
+            self.directory.iterdir() if self.directory.exists() else [], reverse=True
+        ):
+            if not re.fullmatch(r"[a-f0-9]{32}", path.name):
+                continue
+            if len(fixtures) >= 100:
+                break
             try:
-                fixture = self.load(path.parent.name)
+                fixture = self.load(path.name)
                 fixtures.append(
                     {
-                        "id": path.parent.name,
+                        "id": path.name,
                         "sha256": digest(fixture),
                         "case": fixture["case"],
                         "source": fixture["source"],
                         "created_at": fixture["created_at"],
-                        "receipt": self.receipts.get(path.parent.name),
+                        "receipt": self.receipts.get(path.name),
                     }
                 )
             except (OSError, ValueError, GatewayError):
-                fixtures.append({"id": path.parent.name, "state": "integrity_failed"})
+                fixtures.append({"id": path.name, "state": "integrity_failed"})
         failures = []
         if audit:
             failures = [
@@ -144,12 +178,20 @@ class OfflineRehearsals:
             "failures": failures,
             "running": self.running,
             "automatic_replay": False,
+            "storage_warning": self.storage_warning,
         }
 
     def create(self, case, source, audit=None):
+        self.owned_path()
         if case not in CASES:
             fail("Choose a supported offline failure class.")
-        if self.directory.is_symlink() or len(list(self.directory.glob("*/fixture.json"))) >= 100:
+        if (
+            sum(
+                bool(re.fullmatch(r"[a-f0-9]{32}", p.name))
+                for p in (self.directory.iterdir() if self.directory.exists() else [])
+            )
+            >= 100
+        ):
             fail("Rehearsal storage is unavailable or full; keep at most 100 fixtures.", 409)
         body, status, provenance = '{"sanitized":"local example"}', 200, {"kind": "example"}
         if source["kind"] != "example":
@@ -193,7 +235,7 @@ class OfflineRehearsals:
         }
         require_budget(self.directory, 32 * 1024**2, additional=262144, label="Offline rehearsals")
         identity = uuid4().hex
-        root = self.directory / identity
+        root = self.owned_path(identity)
         root.mkdir(parents=True, mode=0o700)
         write_text(root / "record.har", json.dumps(har))
         write_text(root / "fixture.json", json.dumps(fixture))
@@ -202,15 +244,16 @@ class OfflineRehearsals:
     def load(self, identity):
         if not re.fullmatch(r"[a-f0-9]{32}", identity):
             fail("Unknown rehearsal fixture.")
-        root = self.directory / identity
-        if self.directory.is_symlink() or root.is_symlink():
-            fail("Linked rehearsal paths are not supported.", 409)
+        self.owned_path(identity)
         values = []
         for name in ("fixture.json", "record.har"):
-            path = root / name
+            path = self.owned_path(identity, name)
             if path.is_symlink() or not path.is_file() or path.stat().st_size > 262144:
                 fail("Fixture is missing or exceeds its storage limit.", 409)
-            values.append(json.loads(path.read_text()))
+            try:
+                values.append(json.loads(path.read_text()))
+            except (OSError, ValueError, RecursionError):
+                fail("Fixture content is unreadable; inspect its retirement preview.", 409)
         fixture, har = values
         if (
             not isinstance(fixture, dict)
@@ -230,6 +273,49 @@ class OfflineRehearsals:
             fail("The rehearsal contains unsupported content.", 409)
         return fixture
 
+    def retirement_manifest(self, identity):
+        if not re.fullmatch(r"[a-f0-9]{32}", identity):
+            fail("Unknown rehearsal fixture.")
+        root = self.owned_path(identity)
+        if not root.is_dir():
+            fail("Fixture storage is missing.", 404)
+        if any(p.name not in {"fixture.json", "record.har"} for p in root.iterdir()):
+            fail("Unrecognized fixture files are retained for manual review.", 409)
+        files = []
+        for name in ("fixture.json", "record.har"):
+            path = self.owned_path(identity, name)
+            if not path.exists():
+                continue
+            stat = path.stat()
+            if not path.is_file() or stat.st_nlink != 1 or stat.st_size > 32 * 1024**2:
+                fail("Unsupported fixture file is retained for manual review.", 409)
+            sha = hashlib.sha256()
+            with path.open("rb") as handle:
+                while block := handle.read(65536):
+                    sha.update(block)
+            files.append({"name": name, "bytes": stat.st_size, "sha256": sha.hexdigest()})
+        return files
+
+    def preview(self, identity):
+        try:
+            value = self.load(identity)
+            return {"id": identity, "sha256": digest(value), "fixture": value}
+        except (GatewayError, OSError, ValueError):
+            files = self.retirement_manifest(identity)
+            return {
+                "id": identity,
+                "sha256": digest(files),
+                "recovery": True,
+                "fixture": {
+                    "state": "integrity_failed",
+                    "files": files,
+                    "action": (
+                        "Remove only these owned local fixture files. "
+                        "Original evidence is preserved."
+                    ),
+                },
+            }
+
     async def start(self, identity, expected):
         if self.running:
             fail("An offline rehearsal is already running.", 409)
@@ -243,8 +329,14 @@ class OfflineRehearsals:
             "started_at": time.time(),
             "automatic_replay": False,
         }
-        self.receipts[identity] = receipt
-        self.save()
+        try:
+            self.save({**self.receipts, identity: receipt})
+        except OSError:
+            raise GatewayError(
+                "rehearsal_storage_unavailable",
+                "Rehearsal was not started because its receipt could not be saved.",
+                503,
+            ) from None
 
         async def execute():
             try:
@@ -256,8 +348,21 @@ class OfflineRehearsals:
                 result = {"state": "interrupted", "reason": "rehearsal_cancelled"}
             except Exception:
                 result = {"state": "failed", "reason": "local_browser_or_fixture_unavailable"}
-            self.receipts[identity] = {**receipt, **result, "finished_at": time.time()}
-            self.save()
+            try:
+                self.save(
+                    {**self.receipts, identity: {**receipt, **result, "finished_at": time.time()}}
+                )
+            except (OSError, GatewayError):
+                self.receipts[identity] = {
+                    **receipt,
+                    "state": "interrupted",
+                    "reason": "receipt_storage_unavailable",
+                    "finished_at": time.time(),
+                }
+                self.storage_warning = (
+                    "Rehearsal result was not saved. "
+                    "Inspect storage before another explicit local run."
+                )
 
         self.tasks[identity] = asyncio.create_task(execute(), name="offline-rehearsal-" + identity)
         return receipt
@@ -380,17 +485,27 @@ class OfflineRehearsals:
         ]
 
     def remove(self, identity, expected):
-        fixture = self.load(identity)
-        if digest(fixture) != expected or (
+        preview = self.preview(identity)
+        if preview["sha256"] != expected or (
             identity in self.tasks and not self.tasks[identity].done()
         ):
             fail("Fixture changed or is still running. Inspect it again.", 409)
-        root = self.directory / identity
+        root = self.owned_path(identity)
+        manifest = self.retirement_manifest(identity)
+        # Commit the receipt transition first; a failed save removes nothing.
+        try:
+            self.save({key: value for key, value in self.receipts.items() if key != identity})
+        except OSError:
+            raise GatewayError(
+                "rehearsal_storage_unavailable",
+                "Fixture retirement was not started because metadata could not be saved.",
+                503,
+            ) from None
+        if manifest != self.retirement_manifest(identity):
+            fail("Fixture changed during retirement. Preview it again.", 409)
         for name in ("fixture.json", "record.har"):
-            (root / name).unlink()
+            self.owned_path(identity, name).unlink(missing_ok=True)
         root.rmdir()
-        self.receipts.pop(identity, None)
-        self.save()
         return {"state": "removed"}
 
     async def close(self):

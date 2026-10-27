@@ -56,7 +56,7 @@ export async function* sseData(body) {
 }
 
 export async function* gatewayStream(options, {gateway, session, epoch,
-    requestTimeoutMs = 1530000, idleTimeoutMs = requestTimeoutMs, onRecovery, traceId:argumentsTrace}, fetchImpl = fetch) {
+    requestTimeoutMs = 1530000, idleTimeoutMs = requestTimeoutMs, onRecovery, onProgress, traceId:argumentsTrace}, fetchImpl = fetch) {
   const controller = new AbortController();
   const signal = AbortSignal.any([options.signal ?? new AbortController().signal,
     controller.signal, AbortSignal.timeout(requestTimeoutMs)]);
@@ -131,6 +131,7 @@ export async function* gatewayStream(options, {gateway, session, epoch,
         const {block, events} = begin(type, type, {text: ''});
         yield* events;
         block.value.text += delta[field];
+        try{onProgress?.();}catch{} // Metadata observers cannot interrupt delivery.
         yield {type: type === 'text' ? 'text-delta' : 'reasoning-delta', index: block.index, text: delta[field]};
       }
       for (const call of delta.tool_calls || []) {
@@ -152,6 +153,7 @@ export async function* gatewayStream(options, {gateway, session, epoch,
         const text = call.function?.arguments ?? '';
         if (typeof text !== 'string') throw new Error('Invalid tool arguments');
         block.value.arguments += text;
+        try{onProgress?.();}catch{}
         yield {type: 'tool-call-delta', index: block.index, id: block.value.id,
           name: block.value.name, argumentsDelta: text};
       }

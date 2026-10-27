@@ -15,13 +15,33 @@ TOKEN = re.compile(
     r"(?i)(?:bearer\s+\S+|[\w.+-]+@[\w.-]+\.[a-z]{2,}|https?://[^\s\"<>]+|"
     r"(?:password|secret|token|cookie|api[_-]?key)\s*[:=]\s*[^\s,;]+)"
 )
+SECRET_ASSIGNMENT = re.compile(
+    r"""(?ix)
+    ["']?\b(?:password|passwd|secret|client_secret|(?:access_|refresh_|id_)?token|
+    authorization|proxy.authorization|(?:set.)?cookie|api[_-]?key)\b["']?\s*[:=]\s*
+    (?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^\s,;}\]]+)
+    """
+)
 
 
 def scrub(text, terms=()):
     for term in sorted(terms, key=len, reverse=True):
         if term:
             text = text.replace(term, "[REDACTED]")
-    return TOKEN.sub("[REDACTED]", text)
+    return TOKEN.sub("[REDACTED]", SECRET_ASSIGNMENT.sub("[REDACTED]", text))
+
+
+def request_context(value):
+    # Captures already redact credentials; account proof establishes the actor.
+    # Compare the remaining observed request conditions without exporting values.
+    headers = value.get("request_headers", {})
+    if not isinstance(headers, dict):
+        return None
+    return {
+        str(key).lower(): entry
+        for key, entry in headers.items()
+        if str(key).lower() not in {"authorization", "proxy-authorization", "cookie"}
+    }
 
 
 class RetestWorkbench:
@@ -130,6 +150,10 @@ class RetestWorkbench:
             reasons.append("Origin, exact path and method must match.")
         if digest(left.get("body")) != digest(right.get("body")):
             reasons.append("Captured request bodies differ.")
+        if request_context(left) is None or request_context(left) != request_context(right):
+            reasons.append("Captured request headers differ or cannot be compared.")
+        if left.get("operation") != right.get("operation"):
+            reasons.append("Capture operations differ.")
         if any("[REDACTED]" in value.get("path", "") for value in (left, right)):
             reasons.append("Redacted request paths cannot establish exact input equivalence.")
         if not all(snapshots):

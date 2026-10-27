@@ -29,6 +29,66 @@ def test_stage_is_immutable_and_excludes_runtime_and_credentials(tmp_path):
         releases.approved(candidate)
 
 
+@pytest.mark.parametrize("failed_write", [1, 2])
+async def test_staging_metadata_failure_is_retryable_and_never_claims_validation(
+    tmp_path, monkeypatch, failed_write
+):
+    import app.updates as updates
+
+    releases, _ = fixture(tmp_path)
+    state = updates.UpdateState(releases)
+    monkeypatch.setattr(releases, "stage", lambda: "a" * 64)
+    actual_write, calls = updates.write_text, 0
+
+    def fail_once(*args, **kwargs):
+        nonlocal calls
+        calls += 1
+        if calls == failed_write:
+            raise OSError("Synthetic metadata write failure")
+        return actual_write(*args, **kwargs)
+
+    monkeypatch.setattr(updates, "write_text", fail_once)
+    await state.stage()
+    if state.task:
+        await state.task
+    assert state.value["state"] == "validation_failed"
+    assert state.value["candidate"] is None
+    assert not state.task or state.task.done()
+    await state.stage()
+    await state.task
+    assert state.value == {"state": "validated", "candidate": "a" * 64}
+
+
+async def test_failed_drain_metadata_does_not_close_gateway_admission(tmp_path, monkeypatch):
+    import httpx
+
+    import app.updates as updates
+    from app.config import Settings
+    from app.main import create_app
+    from tests.fakes import fake_lifespan
+
+    releases, _ = fixture(tmp_path)
+    state = updates.UpdateState(releases)
+    state.value = {"state": "validated", "candidate": "a" * 64}
+    monkeypatch.setattr(releases, "approved", lambda _: None)
+    monkeypatch.setattr(updates, "write_text", lambda *_: (_ for _ in ()).throw(OSError("full")))
+    settings = Settings(_env_file=None, local_api_key="synthetic")
+    app = create_app(settings, fake_lifespan(settings))
+    async with app.router.lifespan_context(app):
+        app.state.updates = state
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app),
+            base_url="http://test",
+            headers={"Authorization": "Bearer synthetic"},
+        ) as client:
+            response = await client.post(
+                "/internal/operations/updates/drain", json={"candidate": "a" * 64}
+            )
+        assert response.status_code == 503
+        assert app.state.scheduler.accepting and app.state.requests.accepting
+        assert state.value["state"] == "validated"
+
+
 def test_relative_release_directory_runs_the_staged_regression_suite(tmp_path, monkeypatch):
     from app.updates import VALIDATION_TESTS
 

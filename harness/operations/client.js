@@ -51,6 +51,8 @@ const React=require('react'),Native=require('@deepseek-ai/dsh-client-ui-primitiv
     const shown=rows.slice(page*20,(page+1)*20);
     return ui.section('Skills & labs','Inspect installed skills, actual session discovery and version-bound local evaluations.',
       ui.status(error,true),ui.status(notice),!data?ui.empty('Loading skill readiness…'):h(React.Fragment,null,
+        ui.status(data.receipt_warning,true),
+        data.promotion_recovery?.blocked.length>0&&ui.status('A retained skill promotion needs inspection. Previous files are preserved.',true),
         ui.field('Availability scope',h('select',{value:session,onChange:e=>setSession(e.target.value)},h('option',{value:''},'Workspace discovery'),...data.native.sessions.map(s=>h('option',{key:s.id,value:s.id},'Session '+ui.short(s.id))))),
         !data.native.discovery_complete&&ui.status('Skill discovery is incomplete. Availability is not confirmed.',true),
         h('div',{className:'db-grid'},ui.field('Find a skill',h('input',{type:'search',value:query,placeholder:'Skill name',onChange:e=>{setQuery(e.target.value);setPage(0);}})),
@@ -71,13 +73,13 @@ const React=require('react'),Native=require('@deepseek-ai/dsh-client-ui-primitiv
         h('p',{className:'db-muted'},'Evaluated versions cover every bundle resource; other versions identify the skill definition. Labs check local controls, not a remote target or model behavior.')));
   };}
   function budgets(request){return function Budgets(){
-    const [data,setData]=React.useState(null),[target,setTarget]=React.useState(''),[draft,setDraft]=React.useState(null);
+    const [data,setData]=React.useState(null),[target,setTarget]=React.useState(null),[draft,setDraft]=React.useState(null);
     const [revision,setRevision]=React.useState(null);
     const [error,setError]=React.useState(''),[notice,setNotice]=React.useState(''),[busy,setBusy]=React.useState(false);
     React.useEffect(()=>{let alive=true,timer;async function poll(){try{const value=await request({op:'budgets'});if(alive){setData(value);setError('');}}
       catch(e){if(alive)setError(e.message);}finally{if(alive)timer=setTimeout(poll,3000);}}poll();return()=>{alive=false;clearTimeout(timer);};},[]);
-    const item=data?.targets.find(row=>row.target===target)||(!target?data?.targets[0]:null);
-    React.useEffect(()=>{if(item){setDraft({...item.budget.policy});setRevision(item.budget.revision);}},[item?.target]);
+    const item=target===null?data?.targets[0]:data?.targets.find(row=>row.target===target);
+    React.useEffect(()=>{setDraft(item?{...item.budget.policy}:null);setRevision(item?item.budget.revision:null);},[item?.target]);
     async function save(){if(!item||!draft)return;setBusy(true);setError('');try{
       const value=await request({op:'save_budget',change:{target:item.target,revision,policy:draft}});
       setNotice('Shared limits saved. Existing usage is retained.');setDraft({...value.budget.policy});setRevision(value.budget.revision);setData(await request({op:'budgets'}));
@@ -88,7 +90,7 @@ const React=require('react'),Native=require('@deepseek-ai/dsh-client-ui-primitiv
       ui.status(error,true),ui.status(notice),!data?ui.empty('Loading target allowances…'):!data.targets.length?ui.empty('Declare a target through Harness to configure its shared limits.'):
       h(React.Fragment,null,ui.field('Target',h('select',{value:item?.target||'',onChange:e=>{setTarget(e.target.value);setDraft(null);setRevision(null);setNotice('');}},h('option',{value:''},'Choose a declared target'),
         ...data.targets.map(row=>h('option',{key:row.target,value:row.target},row.origin+' · '+row.accounts+' account(s)')))),
-        !item?ui.empty('This target closed. Choose a current target.'):h(React.Fragment,null,
+        !item?ui.empty(target?'This target closed. Choose a current target.':'Choose a declared target to inspect its shared limits.'):h(React.Fragment,null,
           ui.status(item.budget.policy.enabled?'Shared limits enforced':'Shared limits are not enabled'),
           h('div',{className:'db-metrics'},ui.metric('Requests remaining',item.budget.policy.enabled?item.budget.remaining.requests:'Unlimited'),
             ui.metric('Active transfers',item.budget.active),ui.metric('Body budget remaining',item.budget.policy.enabled?(item.budget.remaining.download_bytes/1024**2).toFixed(2)+' MiB':'Unlimited'),
@@ -116,25 +118,26 @@ const React=require('react'),Native=require('@deepseek-ai/dsh-client-ui-primitiv
     const [outcome,setOutcome]=React.useState('blocked'),[note,setNote]=React.useState(''),[verified,setVerified]=React.useState(false);
     const [selected,setSelected]=React.useState([]),[redactions,setRedactions]=React.useState(''),[preview,setPreview]=React.useState(null),[reviewed,setReviewed]=React.useState(false);
     const [target,setTarget]=React.useState(''),[error,setError]=React.useState(''),[notice,setNotice]=React.useState(''),[busy,setBusy]=React.useState(false);
-    React.useEffect(()=>{let alive=true,timer;async function poll(){try{const value=await request({op:'retest'});if(alive)setData(value);}
-      catch(e){if(alive)setError(e.message);}finally{if(alive)timer=setTimeout(poll,5000);}}poll();return()=>{alive=false;clearTimeout(timer);};},[]);
+    const [pollError,setPollError]=React.useState('');
+    React.useEffect(()=>{let alive=true,timer;async function poll(){try{const value=await request({op:'retest'});if(alive){setData(value);setPollError('');}}
+      catch(e){if(alive)setPollError(e.message);}finally{if(alive)timer=setTimeout(poll,5000);}}poll();return()=>{alive=false;clearTimeout(timer);};},[]);
     const ref=key=>{const item=data.evidence.find(e=>e.id===(key==='before'?before:after));return item?{target:item.target,id:item.id,...proofs[key]}:null;};
     const inputs=()=>({before:ref('before'),after:ref('after'),mode});
     function invalidate(){setComparison(null);setPreview(null);setReviewed(false);setVerified(false);setNotice('');}
     async function act(op,change,done){setBusy(true);setError('');try{const value=await request({op,change});done?.(value);setData(await request({op:'retest'}));}catch(e){setError(e.message);}finally{setBusy(false);}}
     const choose=(label,key,value,set)=>ui.field(label,h('select',{value,disabled:busy,onChange:e=>{set(e.target.value);invalidate();}},h('option',{value:''},'Choose captured evidence'),
-      ...data.evidence.map(item=>h('option',{key:item.id,value:item.id},ui.short(item.id)+' Â· '+item.method+' '+item.path+' Â· '+item.identity+' Â· '+item.status))));
+      ...data.evidence.map(item=>h('option',{key:item.id,value:item.id},ui.short(item.id)+' · '+item.method+' '+item.path+' · '+item.identity+' · '+item.status))));
     function download(value){const url=URL.createObjectURL(new Blob([JSON.stringify(value.document,null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download=value.filename;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);setNotice('Reviewed evidence bundle downloaded.');}
     return ui.section('Retest & reports','Compare captured evidence, record a reviewed outcome and prepare a redacted evidence bundle.',
-      ui.status(error,true),ui.status(notice),!data?ui.empty('Loading captured evidenceâ€¦'):h(React.Fragment,null,
+      ui.status(pollError,true),ui.status(error,true),ui.status(notice),!data?ui.empty('Loading captured evidence…'):h(React.Fragment,null,
         h('details',null,h('summary',null,'Capture a context checkpoint'),h('p',null,'Creates a new evidence context and invalidates prior current coverage. Source hashes and check mappings are carried forward; refresh source snapshots through the audit tools when code changes.'),
-          ui.field('Checkpoint target',h('select',{value:target,onChange:e=>setTarget(e.target.value)},h('option',{value:''},'Choose a live target'),...data.targets.map(t=>h('option',{key:t.target,value:t.target},t.origin+' Â· '+ui.short(t.target))))),
+          ui.field('Checkpoint target',h('select',{value:target,onChange:e=>setTarget(e.target.value)},h('option',{value:''},'Choose a live target'),...data.targets.map(t=>h('option',{key:t.target,value:t.target},t.origin+' · '+ui.short(t.target))))),
           ui.button('Capture checkpoint',()=>act('retest_checkpoint',{target},()=>{invalidate();setNotice('Context checkpoint captured. Capture new evidence before comparing.');}),busy||!target)),
         !data.evidence.length?ui.empty('Capture responses with the target tools to start a comparison. No target requests are sent by this panel.'):h(React.Fragment,null,
-          ui.field('Comparison type',h('select',{value:mode,disabled:busy,onChange:e=>{setMode(e.target.value);invalidate();}},h('option',{value:'retest'},'Retest Â· same proven actor'),h('option',{value:'identity_comparison'},'Compare different identities'))),
+          ui.field('Comparison type',h('select',{value:mode,disabled:busy,onChange:e=>{setMode(e.target.value);invalidate();}},h('option',{value:'retest'},'Retest · same proven actor'),h('option',{value:'identity_comparison'},'Compare different identities'))),
           choose('Baseline evidence','before',before,setBefore),choose('Later evidence','after',after,setAfter),
           h('details',null,h('summary',null,'Account proof for authenticated evidence'),h('p',null,'Use a complete account GET captured in the same snapshot within five minutes of each observation. Labels alone cannot prove identity.'),
-            ...['before','after'].map(key=>h('div',{key},ui.field((key==='before'?'Baseline':'Later')+' account proof',h('select',{value:proofs[key]?.proof||'',disabled:busy,onChange:e=>{setProofs({...proofs,[key]:{...proofs[key],proof:e.target.value||undefined}});invalidate();}},h('option',{value:''},'Anonymous or no proof selected'),...data.evidence.filter(e=>e.target===ref(key)?.target).map(e=>h('option',{key:e.id,value:e.id},ui.short(e.id)+' Â· '+e.path)))),
+            ...['before','after'].map(key=>h('div',{key},ui.field((key==='before'?'Baseline':'Later')+' account proof',h('select',{value:proofs[key]?.proof||'',disabled:busy,onChange:e=>{setProofs({...proofs,[key]:{...proofs[key],proof:e.target.value||undefined}});invalidate();}},h('option',{value:''},'Anonymous or no proof selected'),...data.evidence.filter(e=>e.target===ref(key)?.target).map(e=>h('option',{key:e.id,value:e.id},ui.short(e.id)+' · '+e.path)))),
               ui.field((key==='before'?'Baseline':'Later')+' subject JSON pointer',h('input',{value:proofs[key]?.pointer||'',disabled:busy,placeholder:'/id',onChange:e=>{setProofs({...proofs,[key]:{...proofs[key],pointer:e.target.value}});invalidate();}}))))),
           ui.button('Compare evidence',()=>act('compare_evidence',inputs(),value=>{setComparison(value);setOutcome(value.allowed_outcomes[0]);setVerified(false);}),busy||!before||!after),
           comparison&&h('div',null,ui.status(comparison.comparable?(comparison.changed?'Response fingerprint changed. Review the relevant conditions.':'Response fingerprint unchanged. A fix is not established.'):comparison.reasons.join(' ')),
@@ -142,10 +145,10 @@ const React=require('react'),Native=require('@deepseek-ai/dsh-client-ui-primitiv
             ui.field('Review note',h('textarea',{value:note,maxLength:2000,placeholder:'Describe the conditions and evidence supporting this outcome.',onChange:e=>setNote(e.target.value)})),
             ui.field('I verified the relevant conditions for this outcome.',h('input',{type:'checkbox',checked:verified,onChange:e=>setVerified(e.target.checked)})),
             ui.button('Save reviewed outcome',()=>act('review_evidence',{before:comparison.before,after:comparison.after,mode:comparison.mode,outcome,note,verified},()=>{setNotice('Reviewed outcome saved.');setPreview(null);}),busy||!note.trim()||(['fixed','still_reproducible'].includes(outcome)&&!verified)),ui.details('Comparison details',comparison))),
-        h('h3',null,'Reviewed comparisons'),...data.reviews.map(row=>ui.row(row.outcome.replaceAll('_',' '),h('small',null,ui.short(row.id)+' Â· '+(row.current?'Current context':'Snapshot changed Â· review again')),
+        h('h3',null,'Reviewed comparisons'),...data.reviews.map(row=>ui.row(row.outcome.replaceAll('_',' '),h('small',null,ui.short(row.id)+' · '+(row.current?'Current context':'Snapshot changed · review again')),
           ui.field('Include review '+ui.short(row.id),h('input',{type:'checkbox',disabled:!row.current&&!selected.some(r=>r.id===row.id),checked:selected.some(r=>r.id===row.id),onChange:e=>{setSelected(e.target.checked?[...selected,{target:row.target,id:row.id,revision:row.revision}]:selected.filter(r=>r.id!==row.id));setPreview(null);setReviewed(false);}})),row.id)),
         !data.reviews.length?ui.empty('No reviewed comparisons yet.'):h(React.Fragment,null,
-          ui.field('Additional redaction terms Â· one per line',h('textarea',{value:redactions,maxLength:6400,onChange:e=>{setRedactions(e.target.value);setPreview(null);setReviewed(false);}})),
+          ui.field('Additional redaction terms · one per line',h('textarea',{value:redactions,maxLength:6400,onChange:e=>{setRedactions(e.target.value);setPreview(null);setReviewed(false);}})),
           ui.actions(ui.button('Prepare redacted bundle',()=>act('prepare_report',{selections:selected,redactions:redactions.split('\n').map(s=>s.trim()).filter(Boolean)},value=>{setPreview(value);setReviewed(false);}),busy||!selected.length),ui.button('Clear selection',()=>{setSelected([]);setPreview(null);setReviewed(false);},busy||!selected.length)),
           preview&&h('div',null,ui.details('Review redacted document',preview.document),h('p',{className:'db-muted'},'Exports contain metadata, hashes and scrubbed review notes. Inspect the complete document for sensitive text before downloading.'),
             ui.field('I reviewed this redacted document for sharing.',h('input',{type:'checkbox',checked:reviewed,onChange:e=>setReviewed(e.target.checked)})),
@@ -158,13 +161,15 @@ const React=require('react'),Native=require('@deepseek-ai/dsh-client-ui-primitiv
     const [data,setData]=React.useState(null),[source,setSource]=React.useState('example'),[kind,setKind]=React.useState('malformed_response');
     const [preview,setPreview]=React.useState(null),[reviewed,setReviewed]=React.useState(false),[busy,setBusy]=React.useState(false);
     const [error,setError]=React.useState(''),[notice,setNotice]=React.useState('');
-    React.useEffect(()=>{let alive=true,timer;async function poll(){try{const value=await request({op:'rehearsals'});if(alive)setData(value);}
-      catch(e){if(alive)setError(e.message);}finally{if(alive)timer=setTimeout(poll,1500);}}poll();return()=>{alive=false;clearTimeout(timer);};},[]);
+    const [pollError,setPollError]=React.useState('');
+    React.useEffect(()=>{let alive=true,timer;async function poll(){try{const value=await request({op:'rehearsals'});if(alive){setData(value);setPollError('');}}
+      catch(e){if(alive)setPollError(e.message);}finally{if(alive)timer=setTimeout(poll,1500);}}poll();return()=>{alive=false;clearTimeout(timer);};},[]);
     async function act(op,change,done){setBusy(true);setError('');try{const value=await request({op,change});done?.(value);setData(await request({op:'rehearsals'}));}catch(e){setError(e.message);}finally{setBusy(false);}}
     function provenance(){if(source==='example')return {kind:'example'};const [type,target,id]=source.split(':');return {kind:type,target,id};}
     const receipt=preview&&data?.fixtures.find(f=>f.id===preview.id)?.receipt;
     return ui.section('Offline rehearsal','Reproduce a failure class locally in an isolated browser with sanitized HAR responses.',
-      ui.status(error,true),ui.status(notice),!data?ui.empty('Loading local rehearsals…'):h(React.Fragment,null,
+      ui.status(pollError,true),ui.status(error,true),ui.status(notice),!data?ui.empty('Loading local rehearsals…'):h(React.Fragment,null,
+        ui.status(data.storage_warning,true),
         ui.field('Fixture source',h('select',{value:source,onChange:e=>setSource(e.target.value)},h('option',{value:'example'},'Built-in local example'),
           ...data.failures.map(row=>h('option',{key:row.id,value:'action:'+row.target+':'+row.id},row.state+' action · '+ui.short(row.id))),
           ...data.evidence.map(row=>h('option',{key:row.id,value:'evidence:'+row.target+':'+row.id},'Captured response · '+ui.short(row.id)+' · '+row.status)))),
@@ -172,13 +177,14 @@ const React=require('react'),Native=require('@deepseek-ai/dsh-client-ui-primitiv
         ui.button('Create sanitized fixture',()=>act('create_rehearsal',{case:kind,source:provenance()},value=>{setPreview(value);setReviewed(false);setNotice('Sanitized fixture prepared. Inspect it before running.');}),busy),
         preview&&h('div',null,h('h3',null,'Selected fixture'),ui.details('Sanitized fixture preview',preview.fixture),
           ui.field('I inspected this sanitized local fixture.',h('input',{type:'checkbox',checked:reviewed,onChange:e=>setReviewed(e.target.checked)})),
-          ui.actions(ui.button('Run local rehearsal',()=>act('run_rehearsal',{id:preview.id,sha256:preview.sha256},()=>setNotice('Local rehearsal started.')),busy||!reviewed||data.running),
+          preview.recovery&&ui.status('This fixture cannot run. Review the file hashes before removing only its owned local files.',true),
+          ui.actions(ui.button('Run local rehearsal',()=>act('run_rehearsal',{id:preview.id,sha256:preview.sha256},()=>setNotice('Local rehearsal started.')),busy||!reviewed||data.running||preview.recovery),
             ui.button('Remove local fixture',()=>act('remove_rehearsal',{id:preview.id,sha256:preview.sha256},()=>{setPreview(null);setReviewed(false);setNotice('Local fixture removed.');}),busy||data.running)),
           receipt&&ui.row('Result · '+receipt.state,h('div',null,h('p',null,receipt.observed?.replaceAll('_',' ')||receipt.reason?.replaceAll('_',' ')||'Running isolated browser…'),
             receipt.state==='passed'&&h('p',null,'Expected behavior observed · unmatched HTTP and WebSocket traffic blocked'),ui.details('Rehearsal receipt',receipt)))),
         h('h3',null,'Saved local fixtures'),...data.fixtures.map(row=>ui.row(row.case?.replaceAll('_',' ')||'Fixture unavailable',
           h('small',null,ui.short(row.id)+' · '+(row.source?.kind||row.state)+' · '+(row.receipt?.state||'not run')),
-          ui.button('Inspect fixture',()=>act('preview_rehearsal',{id:row.id},value=>{setPreview(value);setReviewed(false);setNotice('');}),busy||row.state==='integrity_failed'),row.id)),
+          ui.button('Inspect fixture',()=>act('preview_rehearsal',{id:row.id},value=>{setPreview(value);setReviewed(false);setNotice('');}),busy),row.id)),
         !data.fixtures.length&&ui.empty('No local fixtures yet.'),
         h('p',{className:'db-muted'},'Captured values, keys, credentials and URLs are replaced. Failure behavior is injected locally; this is a structural reproduction and does not certify a live fix. Original scripts never run. The browser uses no signed-in profile, blocks service workers and has no unmatched network fallback.')));
   }};
@@ -192,21 +198,22 @@ const React=require('react'),Native=require('@deepseek-ai/dsh-client-ui-primitiv
   function Panel({close}){
     const [tab,setTab]=React.useState('activity'),[data,setData]=React.useState(null),[error,setError]=React.useState('');
     const [notice,setNotice]=React.useState(''),[busy,setBusy]=React.useState(false),[recovery,setRecovery]=React.useState(null);
+    const [snapshotError,setSnapshotError]=React.useState(''),[recoveryError,setRecoveryError]=React.useState('');
     const [inspected,setInspected]=React.useState(null),[confirmed,setConfirmed]=React.useState(false);
     React.useEffect(()=>{
       let alive=true,timer;
-      async function poll(){try{const value=await request({op:'snapshot'});if(alive){setData(value);setError('');}}
-        catch(e){if(alive)setError(e.message+' Displayed status may be stale.');}
+      async function poll(){try{const value=await request({op:'snapshot'});if(alive){setData(value);setSnapshotError('');}}
+        catch(e){if(alive)setSnapshotError(e.message+' Displayed status may be stale.');}
         finally{if(alive)timer=setTimeout(poll,2000);}}
       poll();return()=>{alive=false;clearTimeout(timer);};
     },[]);
     React.useEffect(()=>{
       if(tab!=='recovery')return;let alive=true,timer;
-      async function poll(){try{const value=await request({op:'recovery'});if(alive)setRecovery(value);}
-        catch(e){if(alive)setError(e.message);}finally{if(alive)timer=setTimeout(poll,4000);}}
+      async function poll(){try{const value=await request({op:'recovery'});if(alive){setRecovery(value);setRecoveryError('');}}
+        catch(e){if(alive)setRecoveryError(e.message+' Recovery receipts are unavailable or stale.');}finally{if(alive)timer=setTimeout(poll,4000);}}
       poll();return()=>{alive=false;clearTimeout(timer);};
     },[tab]);
-    async function action(body){setBusy(true);setNotice('');try{const value=await request(body);setNotice(value.state||'Done');return value;}
+    async function action(body){setBusy(true);setNotice('');setError('');try{const value=await request(body);setNotice(value.state||'Done');return value;}
       catch(e){setError(e.message);}finally{setBusy(false);}}
     async function inspect(item){setConfirmed(false);const value=await action({op:'recover',action:{operation:'inspect',target:item.target,action_id:item.action_id}});if(value)setInspected(value);}
     function activity(){return h(React.Fragment,null,
@@ -232,7 +239,7 @@ const React=require('react'),Native=require('@deepseek-ai/dsh-client-ui-primitiv
         ui.button('Activate when idle',()=>action({op:'queue_update',candidate:data.update.candidate}),busy||data.update.state!=='validated'||data.update.pending),
         data.update.pending&&ui.button('Cancel pending update',()=>action({op:'cancel_update'}),busy)),
       ui.details('Version details',{running:data.update.running,disk:data.update.disk,native:data.native.version,result:data.update.result}));}
-    function recover(){if(!recovery)return ui.empty('Loading receipts…');return h(React.Fragment,null,
+    function recover(){if(!recovery)return ui.empty(recoveryError?'Recovery receipts are unavailable. Retrying…':'Loading receipts…');return h(React.Fragment,null,
       ui.actions(ui.button('Show provider login window',()=>action({op:'recover',action:{operation:'provider_focus'}}),busy)),
       recovery.checkpoint_error&&ui.status('Some checkpoints need inspection. Originals are preserved.',true),
       h('h3',null,'Conversation continuity'),...recovery.continuity.map(item=>{
@@ -254,7 +261,7 @@ const React=require('react'),Native=require('@deepseek-ai/dsh-client-ui-primitiv
       recovery.interrupted_requests.length>0&&ui.details('Interrupted requests',recovery.interrupted_requests));}
     const tabs=h('div',{className:'db-tabs',role:'tablist','aria-label':'DeepBridge views'},...[
       ['activity','Activity'],['updates','Updates'],['recovery','Recovery']].map(([id,label])=>ui.button(label,()=>{setTab(id);setError('');},false,{key:id,role:'tab','aria-selected':tab===id})));
-    return ui.section('DeepBridge','Manage activity, updates and interrupted work.',tabs,ui.status(error,true),ui.status(notice),
+    return ui.section('DeepBridge','Manage activity, updates and interrupted work.',tabs,ui.status(snapshotError,true),tab==='recovery'&&ui.status(recoveryError,true),ui.status(error,true),ui.status(notice),
       !data?ui.empty('Loading status…'):tab==='activity'?activity():tab==='updates'?updates():recover());
   }
   const sections=[{id:'deepbridge',label:'DeepBridge',order:40,component:Panel},...extraSections.map(section=>({...section,component:section.create(request)}))];
