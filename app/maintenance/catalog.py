@@ -23,7 +23,14 @@ AREAS = {
         "harness-sdk",
         "Harness compatibility",
         "04-harness-sdk.md",
-        ("test_deepbridge.py", "test_harness_checker.py", "test_recovery_notices.py"),
+        (
+            "test_deepbridge.py",
+            "test_harness_checker.py",
+            "test_recovery_notices.py",
+            "test_operations.py",
+            "test_safe_updates.py",
+            "test_recovery_workbench.py",
+        ),
     ),
     5: (
         "tool-contract",
@@ -52,6 +59,8 @@ AREAS = {
             "test_delivery_checkpoint.py",
             "test_context_transfer.py",
             "test_context_budget.py",
+            "test_reasoning_integrity.py",
+            "test_reasoning_benchmark.py",
             "test_sticky_chat.py",
             "test_search_reuse.py",
         ),
@@ -77,6 +86,7 @@ AREAS = {
             "test_web_audit_benchmark.py",
             "test_web_audit_api.py",
             "test_web_audit_rendering.py",
+            "test_extraction_integrity.py",
         ),
     ),
     10: (
@@ -89,7 +99,12 @@ AREAS = {
         "storage",
         "Storage and resources",
         "11-storage.md",
-        ("test_storage_export.py", "test_soak_resources.py", "test_production.py"),
+        (
+            "test_storage_export.py",
+            "test_chat_cleanup.py",
+            "test_soak_resources.py",
+            "test_production.py",
+        ),
     ),
     12: (
         "skills-import",

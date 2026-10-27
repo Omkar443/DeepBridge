@@ -114,6 +114,7 @@ class BrowserWorker:
         json_envelope: bool = False,
         buffer_content: bool = False,
         search_enabled: bool = False,
+        thinking_enabled: bool | None = None,
         resend_rejected: bool = False,
         before_submit=None,
     ) -> AsyncIterator[str | ReasoningDelta | RetryNotice]:
@@ -153,7 +154,7 @@ class BrowserWorker:
                 if response is not None and response.status >= 400:
                     raise exc
                 await self.adapter.ensure_ready()
-                await self.adapter.configure_thinking()
+                await self.adapter.configure_thinking(thinking_enabled)
                 await self.adapter.configure_search(search_enabled)
                 await self.adapter.fill_prompt(value)
 
@@ -168,6 +169,7 @@ class BrowserWorker:
             )
             try:
                 async with asyncio.timeout(budget):
+                    await self.adapter.configure_thinking(thinking_enabled)
                     if resend_rejected:
                         if self.submission != SubmissionState.REJECTED:
                             raise GatewayError(
@@ -209,6 +211,7 @@ class BrowserWorker:
                                     409,
                                 )
                     await self.adapter.ensure_idle()
+                    await self.adapter.configure_thinking(thinking_enabled)
                     self.submission = SubmissionState.SUBMITTED
                     if resend_rejected:
                         await self.adapter.resend_prompt(prompt)

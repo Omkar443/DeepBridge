@@ -91,6 +91,10 @@ needed. Never upload `.env`, `.data`, profiles or captured traffic for diagnosis
 
 ## Extending maintenance
 
+The [Operations panel](OPERATIONS.md) provides live activity, staged code updates
+and receipt-based recovery. Updates wait for both native and gateway idleness;
+unknown ownership/activity is never treated as permission to restart.
+
 Ownership/test registration is in `app/maintenance/catalog.py`; diagnosis is in
 small modules under `app/maintenance/`; website safety probes are in
 `app/deepseek/diagnostics.py`. Add a runbook and bounded allowlisted diagnosis,

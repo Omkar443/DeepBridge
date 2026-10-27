@@ -56,7 +56,7 @@ export async function* sseData(body) {
 }
 
 export async function* gatewayStream(options, {gateway, session, epoch,
-    requestTimeoutMs = 1530000, idleTimeoutMs = requestTimeoutMs, onRecovery}, fetchImpl = fetch) {
+    requestTimeoutMs = 1530000, idleTimeoutMs = requestTimeoutMs, onRecovery, traceId:argumentsTrace}, fetchImpl = fetch) {
   const controller = new AbortController();
   const signal = AbortSignal.any([options.signal ?? new AbortController().signal,
     controller.signal, AbortSignal.timeout(requestTimeoutMs)]);
@@ -83,7 +83,8 @@ export async function* gatewayStream(options, {gateway, session, epoch,
     const response = await fetchImpl(`${gateway}/v1/chat/completions`, {
       method: 'POST', signal,
       headers: {'Content-Type': 'application/json', Authorization: `Bearer ${process.env.SEEKBRIDGE_API_KEY || ''}`,
-        'x-deepbridge-session': session, 'x-deepbridge-epoch': String(epoch)},
+        'x-deepbridge-session': session, 'x-deepbridge-epoch': String(epoch),
+        ...(argumentsTrace ? {'x-deepbridge-trace':argumentsTrace} : {})},
       body: JSON.stringify(wireRequest(options)),
     });
     if (!response.ok) {

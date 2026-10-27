@@ -12,6 +12,14 @@ def report(queue, offset=0):
     tasks = queue.tasks()
     required = set(plan["required_task_ids"])
     gaps = list(plan.get("capacity_gaps", []))
+    for row in queue.audit.records(queue.sid, "web_gap"):
+        task = queue.audit.read(queue.sid, "web_task", row["value"].get("task_id") or "")
+        if (
+            not task
+            or task["value"].get("assurance") != "guided_evidence_review"
+            or task["value"]["state"] != "reviewed"
+        ):
+            gaps.append({"gap_id": row["id"], **row["value"]})
     run = queue.run()["value"]
     required_accounts = {"anonymous": 0, "authenticated": 1, "multi-account": 2}.get(
         run.get("mode", "multi-account"), 2

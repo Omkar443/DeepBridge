@@ -243,6 +243,7 @@ class ChatService:
                         deadline=deadline,
                         json_envelope=bool(request.tools),
                         before_submit=before_submit,
+                        **({"thinking_enabled": False} if transfer_receipt else {}),
                         **(
                             {"buffer_content": True}
                             if request._website_search or transfer_receipt
@@ -455,11 +456,18 @@ class ChatService:
                             full_prompt
                             if request._website_search
                             else (
-                                continuation_prompt(messages, record, updates=reason != "matched")
+                                continuation_prompt(
+                                    messages,
+                                    record,
+                                    updates=reason != "matched",
+                                    harness_contract=bool(request.tools),
+                                )
                                 if tail_sync and delta is not None
                                 else full_prompt
                                 if sticky and delta is None
-                                else continuation_prompt(messages, record)
+                                else continuation_prompt(
+                                    messages, record, harness_contract=bool(request.tools)
+                                )
                             )
                         )
                         if (
@@ -505,6 +513,7 @@ class ChatService:
                 reasoning_chars = 0
                 answer = None
                 repair_signature = None
+                repair_receipt = None
                 repair_same_chat = False
                 repair_url = None
                 repair_chars = 0
@@ -546,6 +555,7 @@ class ChatService:
                                         409,
                                     )
                                 prompt, signature = repair_prompt, repair_signature
+                                expected_tail = repair_receipt
                                 reuse_existing = repair_same_chat
                             if hybrid_key:
                                 if record and attempt == 0:
@@ -612,6 +622,7 @@ class ChatService:
                                                             messages,
                                                             record,
                                                             updates=reason != "matched",
+                                                            harness_contract=bool(request.tools),
                                                         )
                                                     )
                                                 record.restore_required = False
@@ -748,9 +759,14 @@ class ChatService:
                     ):
                         nonlocal prompt, signature, record, repair_chars, repair_bytes, repair_turns
                         if expected_receipt:
+                            current_receipt = (
+                                await worker.adapter.conversation_receipt(expected_receipt)
+                                if worker.page.url == expected_url
+                                else None
+                            )
                             if (
                                 worker.page.url == expected_url
-                                and await worker.adapter.conversation_receipt(expected_receipt)
+                                and current_receipt == expected_receipt
                             ):
                                 return None
                             raise GatewayError(
@@ -968,6 +984,7 @@ class ChatService:
                                 + attempt_reasoning_chars
                             )
                             repair_signature = None
+                            repair_receipt = None
                             accumulated_bytes = (
                                 (record.bytes if record and (signature or reuse_existing) else 0)
                                 + repair_bytes
@@ -979,7 +996,16 @@ class ChatService:
                                 async with asyncio.timeout(
                                     min(10, max(0, deadline - perf_counter()))
                                 ):
-                                    if hasattr(worker.adapter, "conversation_signature"):
+                                    if sticky and hasattr(worker.adapter, "conversation_receipt"):
+                                        repair_receipt = await worker.adapter.conversation_receipt()
+                                    if repair_receipt:
+                                        # The observed completed pair survives remounting of
+                                        # older virtual rows. Reverify this exact receipt after
+                                        # filling the correction and immediately before Send.
+                                        timings["response_repair_verification"] = (
+                                            "completed_turn_receipt"
+                                        )
+                                    elif hasattr(worker.adapter, "conversation_signature"):
                                         current = await worker.adapter.conversation_signature()
                                         unchanged = not signature or (
                                             await worker.adapter.conversation_signature(

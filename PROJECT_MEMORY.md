@@ -1,4 +1,9 @@
-# DeepBridge project memory — 0.4.5
+# DeepBridge project memory
+
+The default policy is now verbatim. Original required context is restored before
+preflight, and capacity errors stop before sending instead of replacing evidence.
+See [REASONING_INTEGRITY.md](REASONING_INTEGRITY.md) for manifest/source tools and
+benchmarks. Archive handoffs described below require explicit archive mode.
 
 Run from the project directory in WSL:
 
@@ -39,7 +44,7 @@ paths resolving to the same directory share an identity.
 
 Working-context epochs replace opening fresh visible chats automatically.
 Harness's append-only V3 session log remains the conversation's source of
-truth. A handoff replaces a span of the active **surface**, not its original
+truth. In explicit archive mode, a handoff replaces a span of the active **surface**, not its original
 events. The original transcript remains archived, and recent complete tool
 exchanges remain model-visible. The engine uses the official compaction marker
 and surface-replacement protocol, including tool-pair balance and token-meter
@@ -47,8 +52,8 @@ accounting. It does not call another model to summarize source code.
 
 The gateway continues to receive complete chat-completion requests containing
 the full selected working context. Managed Harness sessions can reuse their
-browser chat only after exact history, contract and DOM checks. Handoffs change
-the context generation and force fresh website reconstruction. Clients without
+browser chat only after exact history, contract and DOM checks. Context revisions
+preserve the native chat and communicate ordered updates. Clients without
 the private hybrid headers remain stateless. The evidence archive is still the
 durable memory source; browser retention is a disposable optimization. See
 [HYBRID.md](HYBRID.md). The browser transport remains prompt-emulated and cannot
@@ -69,12 +74,13 @@ the actual adapter payload. An adapter-only formatting difference causing a
 real context rejection can select one bounded handoff retry; it cannot bypass
 the gateway limit.
 
-With the current 100,000-character limit:
+The current limit is 900,000 characters and independently 900,000 UTF-8 bytes.
+The following handoff rules apply only to explicit `CONTEXT_POLICY=archive`:
 
 - Memory policy is background context. No automatic user-role checkpoint request
   is appended: the human's research objective must remain the task. Checkpoints
   track substantive milestones, not other checkpoint writes.
-- On overflow by default, preflight stops before sending a browser prompt when older
+- On archive-mode overflow, preflight stops before sending a browser prompt when older
   history can be safely reduced. Fitting histories retain their current epoch.
 - The engine archives original events transactionally and flushes Harness
   persistence before replacing an older balanced prefix.
@@ -106,7 +112,7 @@ With the current 100,000-character limit:
 `CONTEXT_HANDOFF_FRACTION` configures the watermark (0.5–1; default
 1, overflow only). Lower values opt into advisory handoffs. The default 900,000-character
 and 900,000-UTF-8-byte hard request limits still apply independently before
-browser submission. A completed batch that crosses it uses the balanced archive
+browser submission. In archive mode a completed batch that crosses it uses the balanced archive
 fallback above. This permits more useful work between handoffs without raising
 the accepted request size.
 

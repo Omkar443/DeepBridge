@@ -119,7 +119,7 @@ const server = createServer(async (req, res) => {
     if (req.url === '/internal/context-budget') {
       res.setHeader('Content-Type', 'application/json');
       res.end(JSON.stringify({serialized_chars: size, limit_chars: 100000,
-        handoff_chars: eagerHandoff ? 1000 : 100000, fits: size <= 100000})); return;
+        handoff_chars: eagerHandoff ? 1000 : 100000, fits: size <= 100000, context_policy:'archive'})); return;
     }
     if (req.url === '/internal/web-search') {
       res.setHeader('Content-Type', 'application/json');

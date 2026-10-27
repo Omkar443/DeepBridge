@@ -41,6 +41,7 @@ async def context_budget(body: ChatRequest, request: Request):
         "serialized_bytes": byte_size,
         "limit_bytes": byte_limit,
         "fits": size <= limit and byte_size <= byte_limit,
+        "context_policy": request.app.state.settings.context_policy,
         "transport_timeout_ms": transport_timeout_ms(
             request.app.state.settings.request_timeout_seconds
         ),
@@ -182,6 +183,7 @@ async def stats(request: Request):
             "durable_multipart": True,
         },
         "hybrid": {
+            "context_policy": request.app.state.settings.context_policy,
             "enabled": request.app.state.settings.hybrid_chat_enabled,
             "reuse_until_failure": request.app.state.settings.hybrid_chat_reuse_until_failure,
             "response_repair_policy": (

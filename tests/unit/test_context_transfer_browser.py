@@ -48,6 +48,38 @@ async def configure(browser_service, tmp_path):
 
 
 @pytest.mark.browser
+async def test_no_tool_multipart_preserves_plain_requested_json(browser_service, tmp_path):
+    service, _, page = await configure(browser_service, tmp_path)
+    await page.evaluate(r"""() => {
+      window.send = () => {
+        const value=document.querySelector('textarea').value;
+        const user=document.createElement('div');user.dataset.role='user';user.textContent=value;
+        const answer=document.createElement('div');answer.dataset.role='assistant';
+        document.querySelector('#messages').append(user,answer);
+        document.querySelector('textarea').value='';
+        document.querySelector('#send').disabled=true;
+        document.querySelector('#stop').style.display='block';
+        setTimeout(()=> {
+          answer.textContent=/^SEEKBRIDGE_ACK .+$/m.exec(value)?.[0] || '{"decision":"ok"}';
+          document.querySelector('#send').disabled=false;
+          document.querySelector('#stop').style.display='none';
+        },30);
+      };
+    }""")
+    job = request(
+        [
+            Message(
+                role="user",
+                content="Exact evidence. " * 500 + 'Return only JSON with decision="ok".',
+            )
+        ],
+        tools=None,
+    )
+    items = await run(service, job)
+    assert "".join(item for item in items if isinstance(item, str)) == '{"decision":"ok"}'
+
+
+@pytest.mark.browser
 async def test_chromium_receipts_then_final_contract_and_small_continuation(
     browser_service, tmp_path
 ):

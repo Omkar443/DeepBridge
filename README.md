@@ -22,6 +22,11 @@ uses the model and actual browser evidence.
 
 ## Features
 
+Prompt integrity uses verbatim context by default, verified DeepThink activation,
+automatic original-evidence restoration and exact long-line source reads. See
+[REASONING_INTEGRITY.md](REASONING_INTEGRITY.md) and run
+`deepbridge --reasoning-benchmark` for the local regression/installed-SDK checks.
+
 - One-command startup from WSL, with the browser running visibly on Windows.
 - DeepThink mode and streamed reasoning from the website's actual thinking panel.
 - Native chat reuse for each managed Harness session, with bounded same-chat
@@ -30,6 +35,13 @@ uses the model and actual browser evidence.
   continuation sends the current query and captures citations from that answer.
 - Visible, persistent recovery notices explain format repair, network waits,
   website verification and confirmed exhausted-chat replacement.
+- An **Operations** sidebar panel shows parent/child agents, jobs, queued work,
+  browser workers, wait reasons and shared trace IDs. It stages source updates,
+  waits for idle services, verifies reload health and offers receipt-based
+  recovery. See [OPERATIONS.md](OPERATIONS.md).
+- **Chat cleanup** previews archived-chat retirement, requires confirmation and
+  lets you keep selected generated outputs while preserving project files and
+  shared evidence. See [CHAT_CLEANUP.md](CHAT_CLEANUP.md).
 - Delivery checkpoints keep timeout/resume and gateway restarts from reinjecting
   already delivered history into an existing chat. Only hashes and chat metadata persist.
 - Restart restoration verifies the original chat's visible content before Send;
@@ -267,6 +279,8 @@ No local backup archive is required after the verified GitHub upload.
 | [Harness integration](HARNESS.md) | Provider configuration and tool contract |
 | [Conversation architecture](HYBRID.md) | Same-chat reuse and multipart delivery |
 | [Project memory](PROJECT_MEMORY.md) | Archives, checkpoints and evidence references |
+| [Operations](OPERATIONS.md) | Live activity, safe updates and recovery receipts |
+| [Chat cleanup](CHAT_CLEANUP.md) | Confirmed archived-chat retirement and cache cleanup |
 | [Target audits](TARGET_AUDITS.md) | Login, scope, approvals and evidence workflow |
 | [Reliability](RELIABILITY.md) | Recovery, deadlines and verification commands |
 | [Production](PRODUCTION.md) | Deployment and operating boundaries |

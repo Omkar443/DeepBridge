@@ -34,32 +34,95 @@ def clues(url, fields=(), content_type=""):
     return sorted(name for name, pattern in FEATURES.items() if re.search(pattern, text, re.I))
 
 
-def observed_json(body):
-    if not isinstance(body, str) or len(body) > 1024 * 1024:
-        return {}, []
+def observed_json(body, *, metadata=False):
+    limits = []
+    locations = []
+
+    def limited(reason, pointer=""):
+        limits.append(reason)
+        if len(locations) < 20:
+            locations.append(
+                {
+                    "reason": reason,
+                    "pointer_prefix": pointer[:200],
+                    "pointer_complete": len(pointer) <= 200,
+                }
+            )
+
+    def result(fields, objects):
+        info = {
+            "complete": not limits,
+            "limits": list(dict.fromkeys(limits)),
+            "maximum_nodes": 10000,
+            "maximum_fields": 100,
+            "maximum_objects": 50,
+            "unprocessed_locations": locations,
+            "original_available": True,
+        }
+        return (fields, objects, info) if metadata else (fields, objects)
+
+    if not isinstance(body, str):
+        return result({}, [])
+    if len(body) > 16 * 1024 * 1024:
+        limited("json_character_limit")
+        return result({}, [])
     try:
         value = json.loads(body)
     except (ValueError, RecursionError):
-        return {}, []
+        if body.lstrip().startswith(("{", "[")):
+            limited("json_parse_incomplete")
+        return result({}, [])
     fields, objects = {}, []
-    pending = [(value, 0)]
-    while pending and len(fields) < 100:
-        node, depth = pending.pop()
-        if depth > 4:
+    pending = [(value, 0, "")]
+    visited = 0
+    while pending and visited < 10000:
+        node, depth, pointer = pending.pop()
+        visited += 1
+        if depth > 64:
+            limited("json_depth_limit", pointer)
             continue
         if isinstance(node, dict):
-            for name, item in list(node.items())[:100]:
+            for name, item in node.items():
+                location = pointer + "/" + name.replace("~", "~0").replace("/", "~1")
                 if PRIVATE_FIELD.search(name):
                     continue
-                fields[name[:128]] = type(item).__name__
-                if re.fullmatch(r"(?:id|\w+_id|\w+Id)", name) and type(item) in {str, int}:
+                if (
+                    len(name) > 128
+                    or name not in fields
+                    and len(fields) >= 100
+                    or len(json.dumps({**fields, name: type(item).__name__})) > 4096
+                ):
+                    limited("json_field_limit", location)
+                else:
+                    fields[name] = type(item).__name__
+                if (
+                    len(name) <= 128
+                    and re.fullmatch(r"(?:id|\w+_id|\w+Id)", name)
+                    and type(item) in {str, int}
+                ):
                     if len(str(item)) <= 128:
-                        objects.append({"field": name, "value": item})
+                        clue = {"field": name, "value": item}
+                        if len(objects) < 50 and len(json.dumps([*objects, clue])) <= 4096:
+                            objects.append(clue)
+                        else:
+                            limited("json_object_limit", location)
                 if isinstance(item, (dict, list)):
-                    pending.append((item, depth + 1))
+                    if len(pending) < 10000:
+                        pending.append((item, depth + 1, location))
+                    else:
+                        limited("json_node_limit", location)
         elif isinstance(node, list):
-            pending.extend((item, depth + 1) for item in node[:20])
-    return fields, objects[:50]
+            room = 10000 - len(pending)
+            pending.extend(
+                (node[index], depth + 1, pointer + "/" + str(index))
+                for index in range(min(len(node), room) - 1, -1, -1)
+            )
+            if len(node) > room:
+                limited("json_node_limit", pointer + "/" + str(room))
+    if pending:
+        for _, _, pointer in pending[:20]:
+            limited("json_node_limit", pointer)
+    return result(fields, objects)
 
 
 def observe(queue, evidence_id, source_sid=None):
@@ -84,7 +147,25 @@ def observe(queue, evidence_id, source_sid=None):
         return {"scope_gap": True}
     method = record.get("method", "GET")
     parts = urlsplit(url)
-    fields, objects = observed_json(response.get("body", ""))
+    fields, objects, extraction = observed_json(response.get("body", ""), metadata=True)
+    request_fields, _, request_extraction = observed_json(record.get("body", ""), metadata=True)
+    fields = {**request_fields, **fields}
+    if not request_extraction["complete"] or record.get("request_body_truncated"):
+        from app.web_audit.completeness import record_gap
+
+        record_gap(
+            queue,
+            evidence_id,
+            source_sid,
+            url,
+            {"kind": "request_body_extraction", **request_extraction},
+        )
+        extraction["complete"] = False
+        extraction["limits"].append("request_body_incomplete")
+    if not extraction["complete"]:
+        from app.web_audit.completeness import record_gap
+
+        record_gap(queue, evidence_id, source_sid, url, extraction)
     parameters = sorted(
         {name for name, _ in parse_qsl(parts.query) if not PRIVATE_FIELD.search(name)}
     )
@@ -108,16 +189,37 @@ def observe(queue, evidence_id, source_sid=None):
     key = digest([parts.netloc, method, route_template(parts.path)])[:32]
     old = queue.audit.read(queue.sid, "web_surface", key)
     previous = old["value"] if old else {}
+    merged_fields = dict(previous.get("fields", {}))
+    for name, kind in fields.items():
+        if len(json.dumps({**merged_fields, name: kind})) > 8192:
+            from app.web_audit.completeness import record_gap
+
+            record_gap(queue, evidence_id, source_sid, url, {"kind": "surface_field_budget"})
+            extraction["complete"] = False
+        else:
+            merged_fields[name] = kind
     observations = previous.get("observations", [])
     observations = [
-        *observations[-19:],
+        *[
+            {
+                **{k: v for k, v in item.items() if k not in {"objects", "extraction"}},
+                "objects_in_original_evidence": True,
+                "objects_count": len(item.get("objects", []))
+                if "objects" in item
+                else item.get("objects_count", 0),
+            }
+            for item in observations[-19:]
+        ],
         {
             "source_session_id": source_sid,
             "evidence_id": evidence_id,
             "identity": identity,
             "status": response.get("status"),
             "complete": response.get("complete") is not False and not response.get("truncated"),
+            "mapping_complete": extraction["complete"],
+            "extraction": extraction,
             "objects": objects,
+            "objects_count": len(objects),
             "ownership_verified": False,
         },
     ]
@@ -131,7 +233,7 @@ def observe(queue, evidence_id, source_sid=None):
             "origin": f"{parts.scheme}://{parts.netloc}",
             "examples": list(dict.fromkeys([*previous.get("examples", []), url]))[-5:],
             "parameters": sorted(set(previous.get("parameters", [])) | set(parameters)),
-            "fields": {**previous.get("fields", {}), **fields},
+            "fields": merged_fields,
             "features": sorted(set(previous.get("features", [])) | set(features)),
             "observations": observations,
             "existence_verified": False,
@@ -179,7 +281,42 @@ def observe(queue, evidence_id, source_sid=None):
                 },
             )
     queue.save("web_seen", evidence_id, 0, {"source_session_id": source_sid})
-    return {**discoveries, "surface_id": key, "features": features}
+    network_mapped = 0
+    for index, network in enumerate(response.get("network_responses", [])[:64]):
+        network_url = network.get("url", "")
+        if not permitted(queue.session, network_url)[0]:
+            continue
+        child = queue.audit.capture(
+            source_sid,
+            {
+                "operation": "request",
+                "method": network.get("method", "GET"),
+                "path": network_url,
+                "identity": record.get("identity", "authenticated"),
+                "parent_evidence_id": evidence_id,
+                "network_response_index": index,
+                "body": network.get("request_body", ""),
+                "request_body_truncated": network.get("request_body_truncated", False),
+                "response": network,
+            },
+        )
+        observe(queue, child, source_sid)
+        network_mapped += 1
+    if (
+        len(response.get("network_responses", [])) > 64
+        or response.get("network_truncated")
+        or response.get("network_response_limits", {}).get("maximum_reached")
+    ):
+        from app.web_audit.completeness import record_gap
+
+        record_gap(queue, evidence_id, source_sid, url, {"kind": "network_capture_limit"})
+    return {
+        **discoveries,
+        "surface_id": key,
+        "features": features,
+        "mapping_complete": extraction["complete"],
+        "network_responses_mapped": network_mapped,
+    }
 
 
 def inventory(queue, offset=0):

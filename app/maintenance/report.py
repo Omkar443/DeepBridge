@@ -188,6 +188,9 @@ def _diagnose(root, selected, snapshot, *, sdk=None):
                     if type(hybrid.get(key)) is bool
                 }
                 facts["cached_sessions"] = number(hybrid.get("cached_sessions"))
+                facts["context_policy"] = state(
+                    hybrid.get("context_policy"), {"verbatim", "archive"}
+                )
                 facts["damaged_sessions"] = number(hybrid.get("damaged_session_count"))
                 facts["continuation_policy"] = state(
                     hybrid.get("continuation_policy"),

@@ -111,8 +111,9 @@ def compile_plan(queue):
         if (
             task["value"]["kind"] == "recipe"
             and task["id"] not in active
-            and task["value"]["state"] not in {"running", "uncertain", "superseded"}
-        ):
+            or task["value"]["kind"] == "object-matrix"
+            and task["value"]["details"].get("parent_task_id") not in active
+        ) and task["value"]["state"] not in {"running", "uncertain", "superseded"}:
             queue.save(
                 "web_task", task["id"], task["revision"], {**task["value"], "state": "superseded"}
             )

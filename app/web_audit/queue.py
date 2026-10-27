@@ -122,7 +122,15 @@ class WorkQueue:
             "used": {"request_budget": 0, "query_budget": 0, "page_budget": 0},
             "identities": {"anonymous": {"session_id": self.sid, "verified": True}},
         }
-        kinds = ("web_task", "web_asset", "web_surface", "web_candidate", "web_object", "web_seen")
+        kinds = (
+            "web_task",
+            "web_asset",
+            "web_surface",
+            "web_candidate",
+            "web_object",
+            "web_seen",
+            "web_gap",
+        )
         with self.audit.db:
             self.audit.db.execute(
                 "INSERT INTO records VALUES(?,?,?,?,?)",

@@ -27,3 +27,15 @@ dist/
 *.db
 *.har
 seekbridge*.dsh.yml
+# Local diagnostics, retirement/activation receipts and release artifacts.
+.artifacts/
+.reports/
+coverage.xml
+.coverage*
+htmlcov/
+playwright-report/
+test-results/
+*_ACTIVATION_*.json
+CLEANUP_*.json
+*_RELEASE_20*.md
+*.patch

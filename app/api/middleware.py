@@ -26,13 +26,20 @@ class GatewayMiddleware:
         state = scope.setdefault("state", {})
         state.update(request_id="chatcmpl-" + uuid4().hex, accepted=perf_counter())
         started = False
+        response_status = None
+        response_finished = False
+        activity = getattr(getattr(scope.get("app"), "state", None), "activity", None)
+        tracked = activity is not None and scope["path"] in CHAT_PATHS | {"/internal/web-search"}
 
         async def emit(message):
-            nonlocal started
+            nonlocal started, response_status, response_finished
             if message["type"] == "http.response.start":
                 started = True
+                response_status = message["status"]
                 headers = list(message.get("headers", []))
                 headers.append((b"x-request-id", state["request_id"].encode()))
+                if state.get("trace_id"):
+                    headers.append((b"x-deepbridge-trace", state["trace_id"].encode()))
                 if scope["path"] in CHAT_PATHS:
                     headers.append(
                         (b"x-seekbridge-context", state.get("context_mode", "stateless").encode())
@@ -45,6 +52,8 @@ class GatewayMiddleware:
                         ]
                     )
                 message = {**message, "headers": headers}
+            if message["type"] == "http.response.body" and not message.get("more_body", False):
+                response_finished = True
             await send(message)
 
         async def reject(kind, message, status):
@@ -57,6 +66,14 @@ class GatewayMiddleware:
         if scope["path"].startswith("/internal/target-browser/") and not key:
             return await reject(
                 "authentication_required", "Target browser needs a configured local API key.", 503
+            )
+        if scope["path"].startswith("/internal/chat-cleanup/") and not key:
+            return await reject(
+                "authentication_required", "Chat cleanup needs a configured local API key.", 503
+            )
+        if scope["path"].startswith("/internal/operations/") and not key:
+            return await reject(
+                "authentication_required", "Operations needs a configured local API key.", 503
             )
         if (
             scope["path"] != "/health"
@@ -72,6 +89,8 @@ class GatewayMiddleware:
             | {
                 "/internal/context-budget",
                 "/internal/web-search",
+                "/internal/chat-cleanup/preview",
+                "/internal/chat-cleanup/commit",
                 "/internal/target-browser/register",
                 "/internal/target-browser/action",
             }
@@ -84,6 +103,8 @@ class GatewayMiddleware:
         if self.active >= self.settings.max_http_requests:
             return await reject("server_busy", "HTTP admission limit reached.", 429)
         self.active += 1
+        if tracked:
+            state["trace_id"] = activity.begin(state["request_id"], headers)
         try:
             size = headers.get(b"content-length")
             if size is not None:
@@ -186,3 +207,5 @@ class GatewayMiddleware:
                 await reject("internal_error", "Gateway request failed.", 500)
         finally:
             self.active -= 1
+            if tracked:
+                activity.finish(state["request_id"], response_status, not response_finished)

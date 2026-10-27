@@ -341,3 +341,94 @@ async def test_single_prompt_capacity_remains_enforced_before_browser_send():
         await run(service, request([Message(role="user", content="X" * 2000)]))
     assert error.value.kind == "context_length_exceeded"
     assert not worker.prompts
+
+
+def completed_receipts(worker):
+    receipts = {}
+
+    async def receipt(expected=None):
+        current = (worker.page.url, tuple(worker.transcript))
+        if expected is not None:
+            return expected if receipts.get(expected) == current else None
+        identifier = f"completed-{len(receipts) + 1}"
+        receipts[identifier] = current
+        return identifier
+
+    worker.adapter.conversation_receipt = receipt
+    return receipt
+
+
+@pytest.mark.parametrize("drift", ["changed", "unavailable"])
+@pytest.mark.parametrize("invalid_answers", [1, 2])
+async def test_repair_receipt_survives_full_transcript_probe_drift(drift, invalid_answers):
+    service, worker = sticky()
+    completed_receipts(worker)
+    probes = 0
+
+    async def signature(**kwargs):
+        nonlocal probes
+        probes += 1
+        return None if drift == "unavailable" and probes > 1 else f"virtual-view-{probes}"
+
+    worker.adapter.conversation_signature = signature
+    worker.outputs = ["{invalid"] * invalid_answers + [OUTPUT]
+    job = request()
+    await run(service, job)
+    assert len(worker.prompts) == invalid_answers + 1
+    assert worker.prepared == [(None, False)] + [(None, True)] * invalid_answers
+    assert all("response format correction" in prompt for prompt in worker.prompts[1:])
+    assert job._harness_response["tool_calls"][0]["function"]["name"] == "read"
+    assert probes == 0
+    assert service.metrics.samples[-1]["response_repair_verification"] == "completed_turn_receipt"
+
+
+@pytest.mark.parametrize("change", ["transcript", "missing", "wrong_receipt", "url_during_probe"])
+async def test_repair_receipt_refuses_changed_or_unverifiable_completed_turn(change):
+    service, worker = sticky()
+    receipt = completed_receipts(worker)
+    worker.outputs = ["{invalid", OUTPUT]
+    original_generate = worker.generate
+
+    async def probe(expected=None):
+        if expected is not None:
+            if change == "missing":
+                return None
+            if change == "wrong_receipt":
+                return "another-turn"
+            if change == "url_during_probe":
+                worker.page.url = "https://chat.deepseek.com/a/unrelated"
+                return expected
+        return await receipt(expected)
+
+    async def generate(prompt, **kwargs):
+        if len(worker.prompts) == 1 and change == "transcript":
+            worker.transcript[-1] = "Manually edited answer"
+        async for item in original_generate(prompt, **kwargs):
+            yield item
+
+    worker.adapter.conversation_receipt = probe
+    worker.generate = generate
+    job = request()
+    with pytest.raises(GatewayError) as error:
+        await run(service, job)
+    assert error.value.kind == "browser_context_changed"
+    assert len(worker.prompts) == 1
+    assert worker.prepared == [(None, False), (None, True)]
+    assert job._harness_response is None
+
+
+async def test_repair_receipt_account_control_is_propagated_without_another_send():
+    service, worker = sticky()
+    receipt = completed_receipts(worker)
+    worker.outputs = ["{invalid", OUTPUT]
+
+    async def controlled(expected=None):
+        if expected is not None:
+            raise GatewayError("rate_limited", "Provider control", 429)
+        return await receipt()
+
+    worker.adapter.conversation_receipt = controlled
+    with pytest.raises(GatewayError) as error:
+        await run(service, request())
+    assert error.value.kind == "rate_limited"
+    assert len(worker.prompts) == 1

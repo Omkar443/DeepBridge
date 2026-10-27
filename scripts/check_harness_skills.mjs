@@ -11,6 +11,9 @@ import {fileURLToPath} from 'node:url';
 const root=resolve(dirname(fileURLToPath(import.meta.url)),'..');
 const entry=process.env.SEEKBRIDGE_DSH_ENTRY;
 const auditMode=process.env.SEEKBRIDGE_CHECK_WEB_AUDIT==='1';
+const integrityMode=process.env.SEEKBRIDGE_CHECK_REASONING==='1';
+const capacityMode=integrityMode && process.env.SEEKBRIDGE_CHECK_CAPACITY==='1';
+let sawSourceTool=false,evidencePinned=false;
 let auditCalls=0,sawAuditTool=false,sawAuditGuide=false;
 assert.ok(entry,'Set SEEKBRIDGE_DSH_ENTRY to the installed lib/bin.js');
 mkdirSync(join(root,'.tmp'),{recursive:true});
@@ -31,8 +34,8 @@ const server=createServer(async(req,res)=>{
     }
     if(req.url==='/internal/context-budget') {
       res.writeHead(200,{'Content-Type':'application/json'});
-      res.end(JSON.stringify({fits:true,serialized_chars:raw.length,limit_chars:900000,
-        handoff_chars:900000,transport_timeout_ms:930000}));return;
+      res.end(JSON.stringify({fits:!capacityMode,serialized_chars:raw.length,limit_chars:capacityMode?1:900000,
+        handoff_chars:capacityMode?1:900000,transport_timeout_ms:930000,context_policy:'verbatim'}));return;
     }
     if(req.url!=='/v1/chat/completions') {res.writeHead(404);res.end();return;}
     if(!req.headers['x-deepbridge-session']) {
@@ -40,6 +43,9 @@ const server=createServer(async(req,res)=>{
       res.end(packet({content:'Synthetic skills check'})+packet({},'stop')+'data: [DONE]\n\n');return;
     }
     const text=JSON.stringify(body.messages || []);
+    sawSourceTool ||= (body.tools || []).some(t=>t.function?.name==='source_read');
+    evidencePinned ||= text.includes('DeepBridge exact evidence manifest') &&
+      text.includes('DECISIVE_TAIL_NO_LEAK') && text.includes('Never infer a leak from a label');
     sawAuditTool ||= (body.tools || []).some(t=>t.function?.name==='web_audit');
     sawAuditGuide ||= text.includes('The engine returns new results, progress');
     sawCatalog ||= text.includes('<available_skills>') && text.includes('web-security-audit');
@@ -51,7 +57,12 @@ const server=createServer(async(req,res)=>{
     for(const name of ['tob-variant-analysis','cf-source-security-audit','uc-webhook-trust'])
       if(results.includes('# '+name)) newRepoLoads.add(name);
     inputLimitExceeded ||= raw.length>150000;
-    const queue=auditMode ? [['skill',{name:'web-audit-orchestration'}],
+    const queue=integrityMode ? [
+      ['source_read',{path:'long-line.txt',offset:0,limit:1000}],
+      ['source_read',{path:'long-line.txt',offset:2000,limit:1000}],
+      ['project_memory',{operation:'list'}],
+      ['project_memory',{operation:'manifest',revision:0,record:''}],
+    ] : auditMode ? [['skill',{name:'web-audit-orchestration'}],
       ['web_audit',{command:'status',session_id:'a'.repeat(16)}]] : [
       ['skill',{name:'web-security-audit'}],
       ['skill',{name:'hunt-idor'}],
@@ -62,10 +73,17 @@ const server=createServer(async(req,res)=>{
       ['skill',{name:'uc-webhook-trust'}],
     ];
     const next=queue[calls++];
+    if(integrityMode && next?.[1].operation==='manifest') {
+      const rows=JSON.parse((body.messages || []).filter(row=>row.role==='tool').at(-1).content);
+      const cite=rows.filter(row=>row.type==='tool/result').at(-1);
+      assert.ok(cite);
+      next[1].record=JSON.stringify({citations:[{session:cite.session,seq: Number(cite.seq)}],
+        constraints:['Never infer a leak from a label'],pending_decision:'Check negative control before the next action'});
+    }
     res.writeHead(200,{'Content-Type':'text/event-stream'});
     if(next) res.end(packet({tool_calls:[{index:0,id:'skills_'+calls,type:'function',function:{
       name:next[0],arguments:JSON.stringify(next[1])}}]})+packet({},'tool_calls')+'data: [DONE]\n\n');
-    else res.end(packet({content:'SKILLS_INTEGRATION_OK'})+packet({},'stop')+'data: [DONE]\n\n');
+    else res.end(packet({content:integrityMode?'REASONING_INTEGRITY_OK':'SKILLS_INTEGRATION_OK'})+packet({},'stop')+'data: [DONE]\n\n');
   } catch(error) {res.writeHead(500);res.end(JSON.stringify({error:{code:'fixture_error'}}));}
 });
 let child, passed=false, report;
@@ -81,6 +99,8 @@ try {
   mkdirSync(projectSkill,{recursive:true});
   writeFileSync(join(projectSkill,'SKILL.md'),
     '---\nname: local-export-check\ndescription: Project-local web export permission fixture.\n---\nCUSTOM_PROJECT_SKILL_731');
+  if(integrityMode) writeFileSync(join(work,'long-line.txt'),
+    'x'.repeat(2500)+'DECISIVE_TAIL_NO_LEAK漢🙂: negative control denied access.');
   copyFileSync(join(root,'scripts/context_runner.mjs'),join(managed,'runner.mjs'));
   symlinkSync(resolve(entry,'../../node_modules'),join(managed,'node_modules'),'dir');
   const overlay=JSON.parse(readFileSync(patch,'utf8'));
@@ -94,7 +114,8 @@ try {
       config:overlay.find(row=>row.id==='agent-presets').config},
     {id:'test-model-selection-settings',name:'@deepseek-ai/dsh-tool-subagent/model-selection-settings'},
     {id:'context-test-runner',name:join(managed,'runner.mjs'),config:{
-      task:'Synthetic local web-audit skill loading check. Load web-security-audit, hunt-idor, its first source part, and local-export-check. Do not contact any target or run shell commands.',
+      task:integrityMode?'Inspect exact long-line source, retain counterevidence in a manifest and choose a supported next action. Synthetic local fixtures only.':
+        'Synthetic local web-audit skill loading check. Load web-security-audit, hunt-idor, its first source part, and local-export-check. Do not contact any target or run shell commands.',
       reportPath:join(work,'events.json')}},
   ]});
   writeFileSync(patch,JSON.stringify(overlay));
@@ -108,9 +129,13 @@ try {
   const code=await new Promise((resolve,reject)=>{child.once('error',reject);child.once('exit',resolve);});
   clearTimeout(deadline);
   const events=JSON.parse(readFileSync(join(work,'events.json'),'utf8'));
-  passed=auditMode ? code===0 && calls===3 && auditCalls===1 && sawAuditTool && sawAuditGuide && events.completed : code===0 && calls===8 && newRepoLoads.size===3 && sawCatalog && sawMain && sawTopic && sawReference && sawCustom &&
+  passed=capacityMode ? calls===0 && !events.completed && events.failureCode==='CONTEXT_WINDOW_EXCEEDED' && events.handoffs===0 :
+    integrityMode ? code===0 && calls===5 && events.completed && evidencePinned && sawSourceTool && events.sourceReadCalls===2 && events.handoffs===0 :
+    auditMode ? code===0 && calls===3 && auditCalls===1 && sawAuditTool && sawAuditGuide && events.completed : code===0 && calls===8 && newRepoLoads.size===3 && sawCatalog && sawMain && sawTopic && sawReference && sawCustom &&
     !inputLimitExceeded && events.completed && events.readCalls===1 && stdout.includes('SKILLS_INTEGRATION_OK');
-  report={passed,audit_mode:auditMode,audit_calls:auditCalls,native_web_audit_tool:sawAuditTool,audit_guide_loaded:sawAuditGuide,model_requests:calls,native_catalog:sawCatalog,main_loaded:sawMain,
+  report={passed,integrity_mode:integrityMode,capacity_mode:capacityMode,verbatim_capacity_enforced:capacityMode&&passed,
+    exact_evidence_pinned:evidencePinned,native_source_tool:sawSourceTool,handoffs:events.handoffs,
+    audit_mode:auditMode,audit_calls:auditCalls,native_web_audit_tool:sawAuditTool,audit_guide_loaded:sawAuditGuide,model_requests:calls,native_catalog:sawCatalog,main_loaded:sawMain,
     topic_loaded:sawTopic,exact_source_read:sawReference,project_skill_loaded:sawCustom,
     new_repository_guides_loaded:newRepoLoads.size,
     bounded_prompt:!inputLimitExceeded,website_requests:0,target_requests:0,stderr_bytes:stderr.length};

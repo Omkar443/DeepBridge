@@ -78,6 +78,7 @@ class Settings(BaseSettings):
     max_prompt_chars: int = Field(900000, ge=1)
     context_budget_bytes: int = Field(900000, ge=1024, le=8000000)
     context_handoff_fraction: float = Field(1, ge=0.5, le=1)
+    context_policy: Literal["verbatim", "archive"] = "verbatim"
     max_response_chars: int = Field(200000, ge=1)
     max_reasoning_chars: int = Field(200000, ge=1)
     max_request_bytes: int = Field(8388608, ge=1024, le=16777216)

@@ -100,7 +100,7 @@ class Transfer:
             + f"\nEND_{self.data['id']}_{number}"
         )
 
-    def activation(self):
+    def activation(self, *, harness_contract=True):
         return (
             f"[SeekBridge ACTIVATE {self.data['id']}]\n"
             f"All {self.data['total']} parts of source SHA256 {self.data['source_hash']} "
@@ -112,11 +112,18 @@ class Transfer:
             "Historical actions are already completed; do not replay them. Refer to its "
             "archive locators for older exact evidence when needed. Continue the pending "
             "substantive task now; this transfer is not a new user objective. "
-            "Use its current function-response contract: exactly one fenced JSON object "
-            '{"content":"progress or final answer","tool_calls":[{"name":"function_name",'
-            '"arguments":{}}]}. No ACK, transfer commentary, invented tools or historical '
-            "call IDs. If a required fact is unavailable, retrieve evidence or state the "
-            "specific blocker instead of inventing it."
+            + (
+                "Use its current function-response contract: exactly one fenced JSON object "
+                '{"content":"progress or final answer","tool_calls":[{"name":"function_name",'
+                '"arguments":{}}]}. No ACK, transfer commentary, invented tools '
+                "or historical call IDs. If a required fact is unavailable, retrieve evidence "
+                "or state the specific blocker instead of inventing it."
+                if harness_contract
+                else "Follow exactly the response format requested in that source. No tools are "
+                "available. Do not add a transport envelope, ACK or transfer commentary. "
+                "If a required fact is unavailable, state the specific missing evidence "
+                "instead of inventing it."
+            )
         )
 
 

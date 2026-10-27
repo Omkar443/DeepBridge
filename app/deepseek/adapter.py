@@ -30,6 +30,7 @@ class DeepSeekUIAdapter:
         self._signature_url = ""
         self._transfer_receipts = {}
         self._continuity_receipts = {}
+        self._expected_prompt: str | None = None
 
     async def message_action(self, scope: Locator, names: str) -> Locator | None:
         """Use accessible labels or the website's visible native hover tooltip."""
@@ -672,6 +673,7 @@ class DeepSeekUIAdapter:
         )
 
     async def fill_prompt(self, prompt: str) -> None:
+        self._expected_prompt = None
         if self.settings.assistant_selector or self.settings.reasoning_selector:
             from app.deepseek.diagnostics import inspect_ui
 
@@ -747,6 +749,7 @@ class DeepSeekUIAdapter:
             raise GatewayError(
                 "prompt_fill_timeout", "The browser could not enter the prompt in time.", 504
             ) from None
+        self._expected_prompt = expected
         self.submission_stage = "filled"
 
     async def composer_send(self) -> Locator | None:
@@ -767,9 +770,11 @@ class DeepSeekUIAdapter:
         send = self.button(self.settings.send_selector, selectors.SEND_NAME)
         self.submission_stage = "send_pending"
         expected_url = self.page.url
-        expected_input = await (await self.input()).evaluate(
-            "el => el.value ?? el.textContent ?? ''"
-        )
+        expected_input = self._expected_prompt
+        if expected_input is None:
+            raise GatewayError(
+                "prompt_send_not_dispatched", "No verified complete prompt is ready to send.", 409
+            )
         if not self.settings.send_selector:
             if not await send.count():
                 send = await self.composer_send()
@@ -807,6 +812,15 @@ class DeepSeekUIAdapter:
             )
         await check_controls(self.page, input_selector=self.settings.input_selector)
         await self.ensure_idle()
+        if (
+            await (await self.input()).evaluate("el => el.value ?? el.textContent ?? ''")
+            != expected_input
+        ):
+            raise GatewayError(
+                "prompt_send_not_dispatched",
+                "The verified prompt changed; no Send was dispatched.",
+                409,
+            )
         self.submission_stage = "send"
         try:
             if send is not None and await send.count():
@@ -847,20 +861,30 @@ class DeepSeekUIAdapter:
         if not self.settings.deepthink_selector:
             control = control.filter(has_text=re.compile(selectors.DEEPTHINK_NAME, re.I))
         control = control.filter(visible=True).first
-        # Some UI variants do not offer thinking. Ordinary answers still work;
-        # reasoning is emitted only when its actual content appears.
+        requested = self.settings.deepthink_enabled if enabled is None else enabled
         if not await control.count():
+            if requested:
+                raise GatewayError(
+                    "thinking_mode_unavailable",
+                    "DeepThink was requested but its control is unavailable; no prompt was sent.",
+                    503,
+                )
             return
-        desired = (
-            "true" if (self.settings.deepthink_enabled if enabled is None else enabled) else "false"
-        )
-        if await control.get_attribute("aria-pressed") != desired:
-            await control.click()
-            await self.page.wait_for_function(
-                "([el, state]) => el.getAttribute('aria-pressed') === state",
-                arg=[await control.element_handle(), desired],
-                timeout=self.settings.page_ready_timeout_seconds * 1000,
-            )
+        desired = "true" if requested else "false"
+        try:
+            if await control.get_attribute("aria-pressed") != desired:
+                await control.click()
+                await self.page.wait_for_function(
+                    "([el, state]) => el.getAttribute('aria-pressed') === state",
+                    arg=[await control.element_handle(), desired],
+                    timeout=self.settings.page_ready_timeout_seconds * 1000,
+                )
+        except PlaywrightTimeoutError:
+            raise GatewayError(
+                "thinking_mode_unavailable",
+                "The requested thinking mode could not be verified; no prompt was sent.",
+                503,
+            ) from None
 
     async def stop_generation(self) -> None:
         stop = self.button(self.settings.stop_selector, selectors.STOP_NAME)

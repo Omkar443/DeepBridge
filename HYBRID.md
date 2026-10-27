@@ -183,8 +183,9 @@ separate and cannot be combined with hybrid headers.
 
 Incremental reuse requires a strict, longer prefix match against hashes of the last request
 plus the exact validated assistant answer, or one unambiguous retained last-answer
-anchor after API context compaction. Only novel prefix updates and subsequent
-messages are carried across that compaction. Message roles, content, names, tool
+anchor after API context changes. Removed or reordered authoritative history is
+sent as a complete ordered revision, with absent instructions explicitly revoked.
+Ordinary verified appends continue to send only new messages. Message roles, content, names, tool
 calls, arguments and assigned tool-call IDs participate. Replayed thinking does
 not participate because the existing browser serializer does not insert it into
 the prompt; actual thinking remains a separate live output channel. Supported

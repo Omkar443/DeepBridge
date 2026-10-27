@@ -107,6 +107,11 @@ Run in your project folder. Ctrl+C closes Harness; the browser/API stay warm.
         action="store_true",
         help="Run six disposable local web-audit benchmarks; no provider requests",
     )
+    actions.add_argument(
+        "--reasoning-benchmark",
+        action="store_true",
+        help="Run local prompt, evidence and installed-Harness integrity benchmarks",
+    )
     result.add_argument("--support-report", type=Path, help="New redacted JSON report (--doctor)")
     result.add_argument("--skill-description", help="Description for --skill-new NAME")
     actions.add_argument(
@@ -315,7 +320,7 @@ def windows_helper(args, action, payload=None):
         input=json.dumps(payload) if payload is not None else None,
         capture_output=True,
         text=True,
-        timeout=90,
+        timeout=180 if action == "update" else 90,
     )
     try:
         response = json.loads(result.stdout)
@@ -504,7 +509,14 @@ def full_history_presets(
         )
     destination = directory / "presets"
     dependencies = package / "node_modules"
-    for name in ("project-memory", "website-search", "target-browser", "recovery-ui"):
+    for name in (
+        "project-memory",
+        "website-search",
+        "target-browser",
+        "recovery-ui",
+        "chat-cleanup",
+        "operations",
+    ):
         module = directory / name
         shutil.copytree(ROOT / "harness" / name, module, dirs_exist_ok=True)
         if sys.platform != "win32" and dependencies.is_dir():
@@ -596,6 +608,9 @@ def memory_status(directory, project):
 
 
 def harness_overlay(path, args, timeout, presets=None):
+    from app.updates import manifest as source_manifest
+    from app.updates import version as source_version
+
     provider = {
         "displayName": "DeepBridge",
         "apiKeyEnv": "SEEKBRIDGE_API_KEY",
@@ -659,6 +674,34 @@ def harness_overlay(path, args, timeout, presets=None):
                         {
                             "id": "deepbridge-recovery-ui",
                             "name": str((presets.parent / "recovery-ui/index.mjs").resolve()),
+                        },
+                        {
+                            "id": "deepbridge-operations",
+                            "name": str((presets.parent / "operations/index.mjs").resolve()),
+                            "config": {
+                                "gateway": f"http://127.0.0.1:{args.relay_port}",
+                                "stateRoot": str(presets.parent / "operations-state"),
+                                "releaseRoot": str(ROOT / ".data/operations/releases"),
+                                "archiveRoot": str(project_archive_root()),
+                                "nativeVersion": source_version(source_manifest(ROOT)),
+                            },
+                        },
+                        {
+                            "id": "deepbridge-chat-cleanup",
+                            "name": str((presets.parent / "chat-cleanup/index.mjs").resolve()),
+                            "config": {
+                                "gateway": f"http://127.0.0.1:{args.relay_port}",
+                                "sessionRoot": str(
+                                    Path(os.environ.get("DSH_HOME", str(Path.home() / ".dsh")))
+                                    / "sessions"
+                                ),
+                                "archiveRoot": str(project_archive_root()),
+                                "storageRoot": str(
+                                    Path(os.environ.get("DSH_HOME", str(Path.home() / ".dsh")))
+                                    / "storages"
+                                ),
+                                "stateRoot": str(presets.parent / "cleanup"),
+                            },
                         },
                         {
                             "id": "deepbridge-target-browser",
@@ -730,6 +773,48 @@ def install():
 
 
 def run_harness(args, directory, node, entry):
+    while True:
+        result = _run_harness_once(args, directory, node, entry)
+        if result == "update_restart":
+            restart_after_update(args)
+        if result not in {"cleanup_restart", "update_restart"}:
+            return result
+
+
+def restart_after_update(args):
+    # Load the new launcher too. Reusing a stale parent would misreport its version.
+    # Only idempotent launch options survive; login/target actions are not replayed.
+    command = [
+        sys.executable,
+        str(ROOT / "deepbridge.py"),
+        "--no-open",
+        "--profile",
+        args.profile,
+        "--port",
+        str(args.port),
+        "--relay-port",
+        str(args.relay_port),
+        "--api-port",
+        str(args.api_port),
+    ]
+    if args.project:
+        command += ["--project", str(args.project)]
+    code, preferences = http_json(args.relay_port, "/internal/preferences")
+    for _attempt in range(10):
+        if code == 200 or code in {401, 403}:
+            break
+        time.sleep(0.5)
+        code, preferences = http_json(args.relay_port, "/internal/preferences")
+    if code != 200:
+        raise RuntimeError("Updated gateway preferences are unavailable; reconnect explicitly.")
+    command.append("--think" if preferences.get("deepthink_enabled") else "--fast")
+    browser = preferences.get("browser_channel")
+    if browser in {"chromium", "chrome", "msedge"}:
+        command += ["--browser", browser]
+    os.execv(sys.executable, command)
+
+
+def _run_harness_once(args, directory, node, entry):
     state = directory / "runtime.json"
     current = rpc(state)
     url_file = directory / "browser.json"
@@ -822,10 +907,46 @@ def run_harness(args, directory, node, entry):
         thread.start()
         original = signal.getsignal(signal.SIGTERM)
         signal.signal(signal.SIGTERM, lambda *_: stopping.set())
+        cleanup_restart = False
+        cleanup_requested = False
+        update_plan = None
+        next_update_probe = 0
         try:
             print(f"DeepBridge: Harness workspace {project} · port {port}", flush=True)
             while process.poll() is None and not stopping.wait(0.25):
-                pass
+                if (
+                    update_plan is None
+                    and not cleanup_requested
+                    and time.monotonic() >= next_update_probe
+                ):
+                    from app.cli.operations import update_ready
+
+                    update_plan = update_ready(directory, port)
+                    next_update_probe = time.monotonic() + 2
+                    if update_plan:
+                        os.killpg(process.pid, signal.SIGINT)
+                        # No force-kill: the loop waits for graceful native exit.
+                        continue
+                if not cleanup_requested and (directory / "cleanup/request.json").is_file():
+                    from app.cli.chat_cleanup import admit
+
+                    if not admit(directory, port):
+                        continue
+                    cleanup_requested = True
+                    # The native plugin admitted only an idle, explicitly confirmed
+                    # plan. Shutdown closes all persistence handles before retirement.
+                    os.killpg(process.pid, signal.SIGINT)
+                    try:
+                        process.wait(timeout=30)
+                        cleanup_restart = True
+                        break
+                    except subprocess.TimeoutExpired:
+                        # Cleanup never force-kills an owner or deletes its files.
+                        print(
+                            "DeepBridge: cleanup is waiting for graceful Harness shutdown.",
+                            flush=True,
+                        )
+            cleanup_restart = cleanup_requested and not stopping.is_set()
         except KeyboardInterrupt:
             stopping.set()
         finally:
@@ -844,6 +965,56 @@ def run_harness(args, directory, node, entry):
             thread.join(timeout=5)
             process.stdout.close()
             url_file.unlink(missing_ok=True)
+        if cleanup_restart:
+            from app.cli.chat_cleanup import execute
+
+            def cleanup_gateway(token):
+                status, result = http_json(
+                    args.relay_port,
+                    "/internal/chat-cleanup/commit",
+                    body={"token": token},
+                    timeout=15,
+                )
+                if status != 200 or result.get("state") != "completed":
+                    raise ValueError(
+                        "Gateway cleanup was not confirmed; native chat files retained"
+                    )
+                return result
+
+            def cleanup_metadata(phase):
+                checked = subprocess.run(
+                    [
+                        str(node),
+                        str(directory / "chat-cleanup/metadata.mjs"),
+                        str(directory / "cleanup/request.json"),
+                        str(home / "storages"),
+                        phase,
+                    ],
+                    capture_output=True,
+                    timeout=20,
+                )
+                if checked.returncode:
+                    raise ValueError("Native cache verification failed; inspect cleanup receipt")
+
+            execute(
+                directory / "cleanup",
+                home / "sessions",
+                project_archive_root(),
+                cleanup_gateway,
+                metadata=cleanup_metadata,
+            )
+            args.port, args.no_open, args.restart_harness = port, True, False
+            return "cleanup_restart"
+        if update_plan and not stopping.is_set():
+            from app.cli.operations import finish_update
+
+            try:
+                result = windows_helper(args, "update", {"candidate": update_plan["candidate"]})
+            except (RuntimeError, subprocess.TimeoutExpired):
+                result = {"state": "recovery_required", "candidate": update_plan["candidate"]}
+            finish_update(directory, result)
+            args.port, args.no_open, args.restart_harness = port, True, False
+            return "update_restart"
         print(
             "DeepBridge: Harness closed; the gateway stays warm. Use deepbridge --stop to stop it."
         )
@@ -872,6 +1043,44 @@ def main(argv=None):
         if args.import_firefox and not args.browser:
             args.browser = "chromium"
         require_wsl()
+        if args.reasoning_benchmark:
+            executable = ROOT / ".venv/Scripts/python.exe"
+            if not executable.is_file():
+                raise RuntimeError("Set up the Windows gateway before running benchmarks")
+            checked = subprocess.run(
+                [str(executable), windows_path(ROOT / "scripts/benchmark_reasoning.py")],
+                cwd=ROOT,
+                timeout=240,
+            )
+            if checked.returncode:
+                return checked.returncode
+            node = node_runtime()
+            entry = harness_runtime(node)
+            environment = {
+                **os.environ,
+                "SEEKBRIDGE_DSH_ENTRY": str(entry),
+                "SEEKBRIDGE_CHECK_REASONING": "1",
+                "SEEKBRIDGE_CHECK_WEB_AUDIT": "0",
+            }
+            for capacity in ("0", "1"):
+                checked = subprocess.run(
+                    [str(node), str(ROOT / "scripts/check_harness_skills.mjs")],
+                    cwd=ROOT,
+                    env={**environment, "SEEKBRIDGE_CHECK_CAPACITY": capacity},
+                    timeout=180,
+                )
+                if checked.returncode:
+                    return checked.returncode
+            return subprocess.run(
+                [
+                    str(node),
+                    "--test",
+                    "tests/context_integrity.test.mjs",
+                    "tests/source_read.test.mjs",
+                ],
+                cwd=ROOT,
+                timeout=60,
+            ).returncode
         if args.audit_benchmark:
             executable = ROOT / ".venv/Scripts/python.exe"
             if not executable.is_file():

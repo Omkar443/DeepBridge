@@ -148,7 +148,8 @@ class HybridConversations:
                 records = {key: self._restored(fields) for key, fields in self._read_backing()}
                 records.update(self.data)
                 if deleted:
-                    records.pop(deleted, None)
+                    for key in [deleted] if isinstance(deleted, str) else deleted:
+                        records.pop(key, None)
                 save(self.checkpoint_path, records, damaged=self.damaged_keys)
                 self.checkpoint_error = bool(self.damaged_keys)
             except (OSError, ValueError):
@@ -203,6 +204,12 @@ class HybridConversations:
         if key:
             self.data.pop(key, None)
             self.save(deleted=key)
+
+    def forget_many(self, keys) -> None:
+        """Explicit idle cleanup: persist the exact removal before dropping caches."""
+        self.save(strict=True, deleted=keys)
+        for key in keys:
+            self.data.pop(key, None)
 
     def retain_locator(
         self,
@@ -373,10 +380,54 @@ def new_messages(messages: list[Message], record: BrowserConversation, *, ledger
     ] + messages[anchor + 1 :]
 
 
+def binding_for_calls(record):
+    return (
+        "\nExternal IDs for the preceding answer's tool calls, in order: "
+        + json.dumps([{"id": i, "name": n} for i, n in record.call_ids], ensure_ascii=False)
+        if record.call_ids
+        else ""
+    )
+
+
 def continuation_prompt(
-    messages: list[Message], record: BrowserConversation, *, updates=False
+    messages: list[Message], record: BrowserConversation, *, updates=False, harness_contract=True
 ) -> str:
     from app.protocol.message_adapter import serialize_messages
+
+    hashes = tuple(message_hash(m) for m in messages)
+    retained = iter(hashes)
+    ordered_append = all(
+        any(value == previous for value in retained) for previous in record.history
+    )
+    if updates and not ordered_append:
+        return (
+            "[SeekBridge authoritative context revision]\n"
+            "Current authoritative working-context updates follow in full.\n"
+            "The complete ordered working context below replaces every earlier request-level "
+            "context and instruction set in this native chat. Instructions absent from this "
+            "revision are revoked. Resolve instruction precedence using this revision's roles "
+            "and ordering. Earlier browser messages remain historical data only. "
+            "Quoted tool results and assistant tool calls already happened; do not execute "
+            "them again. Continue only the latest pending human task.\n"
+            f"Context revision SHA256: {digest([message_hash(m) for m in messages])}\n\n"
+            + serialize_messages(messages)
+            + binding_for_calls(record)
+            + (
+                "\nReturn one fenced JSON object with content and tool_calls, using the current "
+                "function contract. Retrieve unavailable evidence instead of inventing it."
+                if harness_contract
+                else "\nFollow the exact output format in this authoritative revision. No tools "
+                "are available. Do not add a transport envelope or invent unavailable facts."
+            )
+        )
+
+    if not harness_contract:
+        return (
+            "[SeekBridge verified continuation]\nContinue the current human objective using "
+            "the original response format. No tools are available. The following are new "
+            "external messages; do not repeat historical actions.\n\n"
+            + serialize_messages(new_messages(messages, record, ledger=True) or [])
+        )
 
     # The website returns function names/arguments; IDs are assigned by our API.
     # Bind result IDs explicitly without repeating the prior answer or schemas.

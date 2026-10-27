@@ -29,3 +29,9 @@ transfers on every request, changed receipt, context errors after a restart.
 Success: one working chat across normal turns/restart, one reusable search lane,
 new-chat-only full-context delivery, durable interruption recovery without loss
 or duplicate dispatch. Checkpoint damage remains visible until actually resolved.
+
+Verbatim is the default context policy. Inspect `context_policy` in preflight;
+do not turn a capacity failure into an implicit archive handoff. Active manifest
+and checkpoint citations restore complete originals. `source_read` retrieves exact
+workspace character ranges. See `REASONING_INTEGRITY.md` and run
+`deepbridge --reasoning-benchmark` after changes to these contracts.

@@ -97,6 +97,7 @@ async def deliver(
     # before activation; never mutate shared configuration for other sessions.
     if hasattr(worker.adapter, "configure_thinking"):
         await worker.adapter.configure_thinking(False)
+    transferred = False
     try:
         for number in range(data["acknowledged"] + 1, data["total"] + 1):
             await guarded()
@@ -164,6 +165,7 @@ async def deliver(
                     pass
             transfer.save()
             timings["context_transfer_acknowledged"] = number
+        transferred = True
     finally:
         if hasattr(worker.adapter, "configure_thinking"):
             # Preserve cancellation; the next normal prepare also restores mode.
@@ -172,7 +174,13 @@ async def deliver(
                     async with asyncio.timeout(max(0, deadline - perf_counter())):
                         await worker.adapter.configure_thinking()
                 except Exception:
-                    pass
+                    if transferred:
+                        raise GatewayError(
+                            "thinking_mode_unavailable",
+                            "Context is saved, but the requested thinking mode could not be "
+                            "restored. No substantive activation was sent.",
+                            503,
+                        ) from None
 
     await guarded()
     worker._transfer_signature = data["signature"]
@@ -187,7 +195,7 @@ async def deliver(
         async with aclosing(
             service._generate_single(
                 worker,
-                transfer.activation(),
+                transfer.activation(harness_contract=bool(request.tools)),
                 request,
                 request_id,
                 timings,

@@ -1,5 +1,8 @@
+import asyncio
+
 import pytest
 
+from app.errors import GatewayError
 from app.protocol.schemas import Message
 from tests.unit.test_context_transfer_browser import SEND, configure
 from tests.unit.test_hybrid import continuation, request, run
@@ -81,3 +84,82 @@ async def test_restored_document_verifies_cached_native_tail_without_bulk_histor
     prompts = await page.evaluate("sentPrompts")
     assert len(prompts) == 1 and "PRESERVED_NATIVE_WORK_42" not in prompts[0]
     assert service.metrics.samples[-1]["hybrid_mode"] == "reuse"
+
+
+async def malformed_next_answer(page):
+    await page.evaluate("""() => {
+      const nativeSend=send, invalidSend=sends+1;
+      window.send=()=>{
+        nativeSend();
+        if(sends===invalidSend) setTimeout(()=>{
+          document.querySelector('[data-role="assistant"]:last-child').textContent='{invalid';
+        },65);
+      };
+    }""")
+
+
+async def test_format_correction_uses_completed_pair_after_old_rows_unmount(
+    browser_service, tmp_path, monkeypatch
+):
+    service, worker, page = await configure(browser_service, tmp_path)
+    first = request([Message(role="user", content="Owned original canary source.")])
+    await run(service, first)
+    await malformed_next_answer(page)
+    original_fill = worker.adapter.fill_prompt
+    unmounted = False
+
+    async def fill(prompt):
+        nonlocal unmounted
+        await original_fill(prompt)
+        if prompt.startswith("[SeekBridge response format correction]"):
+            await page.evaluate("""() => {
+              document.querySelector('[data-role="user"]').remove();
+              document.querySelector('[data-role="assistant"]').remove();
+            }""")
+            unmounted = True
+
+    monkeypatch.setattr(worker.adapter, "fill_prompt", fill)
+    job = request(continuation(first))
+    await asyncio.wait_for(run(service, job), 15)
+    prompts = await page.evaluate("sentPrompts")
+    assert unmounted and len(prompts) == 3
+    assert prompts[-1].startswith("[SeekBridge response format correction]")
+    assert "Owned original canary source." not in prompts[-1]
+    assert await page.evaluate("chats") == 1
+    assert job._harness_response["content"] == "Evidence checked."
+    assert service.metrics.samples[-1]["response_repair_verification"] == "completed_turn_receipt"
+
+
+@pytest.mark.parametrize("changed", ["answer", "prompt", "extra_turn", "chat_url"])
+async def test_format_correction_refuses_actual_native_changes_before_send(
+    browser_service, tmp_path, monkeypatch, changed
+):
+    service, worker, page = await configure(browser_service, tmp_path)
+    await malformed_next_answer(page)
+    original_fill = worker.adapter.fill_prompt
+
+    async def fill(prompt):
+        await original_fill(prompt)
+        if prompt.startswith("[SeekBridge response format correction]"):
+            await page.evaluate(
+                """changed => {
+              if(changed==='chat_url') history.replaceState({},'', '/a/unrelated');
+              else if(changed==='extra_turn') {
+                const user=document.createElement('div'), answer=document.createElement('div');
+                user.dataset.role='user';user.textContent='Manual extra prompt';
+                answer.dataset.role='assistant';answer.textContent='Manual extra answer';
+                document.querySelector('#messages').append(user,answer);
+              } else [...document.querySelectorAll('[data-role="'+
+                (changed==='prompt'?'user':'assistant')+'"]')].at(-1).textContent='Manual edit';
+            }""",
+                changed,
+            )
+
+    monkeypatch.setattr(worker.adapter, "fill_prompt", fill)
+    job = request()
+    with pytest.raises(GatewayError) as error:
+        await asyncio.wait_for(run(service, job), 15)
+    assert error.value.kind == "browser_context_changed"
+    assert len(await page.evaluate("sentPrompts")) == 1
+    assert await page.evaluate("chats") == 1
+    assert job._harness_response is None

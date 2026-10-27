@@ -93,6 +93,7 @@ async def chat(body: ChatRequest, request: Request):
             401 if manager.error == "authentication_required" else 503,
         )
     timings = {"acceptance_ms": (perf_counter() - request.state.accepted) * 1000}
+    request.app.state.activity.bind(request.state.request_id, timings)
     source = service.stream(
         body,
         request_id,
@@ -184,6 +185,7 @@ async def chat(body: ChatRequest, request: Request):
                     "object": "seekbridge.recovery",
                     "reason": notice.reason,
                     "attempt": notice.attempt,
+                    "trace_id": getattr(request.state, "trace_id", None),
                 }
             )
         return f": seekbridge retry attempt={notice.attempt} reason={notice.reason}\n\n"

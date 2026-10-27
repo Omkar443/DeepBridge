@@ -137,7 +137,9 @@ async def object_matrix(runner, task):
     if not objects:
         return {"state": "blocked", "reason": "owned_private_object_binding_required"}
     references, candidates = [], []
-    for obj in objects[:3]:
+    offset = task["value"]["details"].get("object_offset", 0)
+    selected = objects[offset : offset + 3]
+    for obj in selected:
         binding = obj["value"]
         owner = binding["owner"]
         other = next(name for name in accounts if name != owner)
@@ -196,9 +198,26 @@ async def object_matrix(runner, task):
                     "verification", "verify-object", binding["path"], details={"candidate_id": key}
                 )
                 candidates.append(key)
+    next_task = None
+    remaining = max(0, len(objects) - offset - len(selected))
+    if remaining:
+        next_task = queue.add(
+            "testing",
+            "object-matrix",
+            task["value"]["path"],
+            details={
+                **task["value"]["details"],
+                "object_offset": offset + len(selected),
+                "parent_task_id": task["value"]["details"].get("parent_task_id", task["id"]),
+            },
+        )["id"]
     return {
         "evidence_ids": references,
         "candidate_ids": candidates,
         "finding_created": False,
         "identity_matrix_executed": True,
+        "identity_matrix_complete": not remaining,
+        "tested_bindings": [row["id"] for row in selected],
+        "remaining_bindings": remaining,
+        "next_task_id": next_task,
     }

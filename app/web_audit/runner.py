@@ -103,6 +103,10 @@ class AuditRunner:
 
     async def execute(self, task):
         value = task["value"]
+        if value["kind"] == "object-matrix":
+            from app.web_audit.procedures import object_matrix
+
+            return await object_matrix(self, task)
         if value["kind"] == "verify-object":
             from app.web_audit.verification import verify_object
 
@@ -158,10 +162,9 @@ class AuditRunner:
                 self.queue.session,
                 json.dumps(
                     {
-                        "body": response.get("content", "")[:64000],
-                        "truncated": len(response.get("content", "")) > 64000
-                        or bool(response.get("truncated")),
-                        "complete": len(response.get("content", "")) <= 64000,
+                        "body": response.get("content", ""),
+                        "truncated": bool(response.get("truncated")),
+                        "complete": not bool(response.get("truncated")),
                         "links": [{"href": r["url"]} for r in sources],
                         "provider": response.get("provider", "unknown"),
                     }

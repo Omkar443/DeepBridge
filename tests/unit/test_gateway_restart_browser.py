@@ -19,6 +19,8 @@ pytestmark = pytest.mark.browser
 ROOT = Path(__file__).resolve().parents[2]
 
 HTML = """<!doctype html><meta charset="utf-8">
+<button class="ds-toggle-button" aria-pressed="true" onclick="this.setAttribute('aria-pressed',
+this.getAttribute('aria-pressed')==='true'?'false':'true')">DeepThink</button>
 <button aria-label="New chat" onclick="fresh()">New chat</button>
 <textarea></textarea><button id="send" aria-label="Send" onclick="send()">Send</button>
 <button id="stop" aria-label="Stop" style="display:none">Stop</button><div id="messages"></div>

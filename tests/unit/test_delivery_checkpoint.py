@@ -102,7 +102,7 @@ async def test_lost_receipt_does_not_trigger_full_history_or_new_chat():
     assert "Exact source evidence" in worker.prompts[-1]
 
 
-async def test_compaction_without_latest_anchor_sends_only_unseen_messages():
+async def test_changed_context_without_latest_anchor_sends_complete_ordered_revision():
     service, worker = sticky()
     first = request([Message(role="user", content="ORIGINAL_ALREADY_DELIVERED")])
     await run(service, first)
@@ -117,7 +117,8 @@ async def test_compaction_without_latest_anchor_sends_only_unseen_messages():
         epoch="compacted",
     )
     await run(service, third)
-    assert "ORIGINAL_ALREADY_DELIVERED" not in worker.prompts[-1]
+    assert "authoritative context revision" in worker.prompts[-1]
+    assert "ORIGINAL_ALREADY_DELIVERED" in worker.prompts[-1]
     assert "NEW_CHECKPOINT_SUMMARY" in worker.prompts[-1]
     assert "Continue the current research" in worker.prompts[-1]
     assert worker.prepared[-1] == (None, True)

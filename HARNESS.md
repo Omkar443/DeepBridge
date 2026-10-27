@@ -13,6 +13,10 @@ Harness automatically. It preserves complete history rather than automatically
 summarizing it. Read [DEEPBRIDGE.md](DEEPBRIDGE.md) for installation and limits.
 The separate-terminal commands below remain available for manual operation.
 
+Archived-chat deletion and temporary-data cleanup are described in
+[Chat cleanup](CHAT_CLEANUP.md). The panel previews the exact selection and
+protects project files; see its release note for activation status.
+
 In PowerShell:
 
 ```powershell

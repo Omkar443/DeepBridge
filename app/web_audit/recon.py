@@ -10,6 +10,7 @@ from app.target_audit import digest
 from app.target_policy import consequential_get, evidence_url, within_scope
 
 MAX_DISCOVERIES = 500
+MAX_SCAN_CHARS = 16 * 1024 * 1024
 
 
 class Links(HTMLParser):
@@ -17,8 +18,12 @@ class Links(HTMLParser):
         super().__init__(convert_charrefs=True)
         self.items = []
         self.form = None
+        self.limited = False
 
     def handle_starttag(self, tag, attrs):
+        if len(self.items) > MAX_DISCOVERIES:
+            self.limited = True
+            return
         attrs = dict(attrs)
         if tag in {"a", "link", "script", "iframe"}:
             value = attrs.get("href") or attrs.get("src")
@@ -33,8 +38,11 @@ class Links(HTMLParser):
             }
             self.items.append(self.form)
         if tag in {"input", "select", "textarea"} and self.form and attrs.get("name"):
+            self.limited |= len(attrs["name"]) > 128
             if len(self.form["fields"]) < 100:
                 self.form["fields"].append(attrs["name"][:128])
+            else:
+                self.limited = True
 
     def handle_endtag(self, tag):
         if tag == "form":
@@ -81,13 +89,20 @@ def extract(record):
     response = record.get("response", {})
     items = []
     raw = response.get("html") or response.get("body") or ""
-    raw = raw[: 1024 * 1024]
+    limited = len(raw) > MAX_SCAN_CHARS
+    raw = raw[:MAX_SCAN_CHARS]
     parser = Links()
     try:
         parser.feed(raw)
         items.extend(parser.items)
     except (ValueError, RecursionError):
-        pass
+        limited = True
+    limited |= parser.limited
+    limited |= any(
+        len(response.get(key, [])) > bound
+        for key, bound in (("links", 500), ("scripts", 500), ("forms", 100), ("network", 500))
+    )
+    limited |= any(len(form.get("fields", [])) > 100 for form in response.get("forms", [])[:100])
     for value in response.get("links", [])[:500]:
         items.append({"url": value.get("href", ""), "kind": "link"})
     for value in response.get("scripts", [])[:500]:
@@ -114,11 +129,12 @@ def extract(record):
     if "<urlset" in raw or "<sitemapindex" in raw:
         try:
             tree = ElementTree.fromstring(raw)
-            items.extend(
-                {"url": node.text, "kind": "sitemap"}
-                for node in tree.iter()
-                if node.tag.rsplit("}", 1)[-1] == "loc" and node.text
-            )
+            for node in tree.iter():
+                if node.tag.rsplit("}", 1)[-1] == "loc" and node.text:
+                    items.append({"url": node.text, "kind": "sitemap"})
+                    if len(items) > MAX_DISCOVERIES:
+                        limited = True
+                        break
         except (ElementTree.ParseError, ValueError):
             pass
     for match in re.finditer(r"(?im)^(?:allow|disallow|sitemap):\s*(\S+)", raw):
@@ -129,7 +145,10 @@ def extract(record):
     ].endswith(".js"):
         for match in re.finditer(r"""["'`]((?:https?://|/)[^\s"'`<>]{1,1024})["'`]""", raw):
             items.append({"url": match[1], "kind": "script_route"})
-    return items[:MAX_DISCOVERIES], len(items) > MAX_DISCOVERIES
+            if len(items) > MAX_DISCOVERIES:
+                limited = True
+                break
+    return items[:MAX_DISCOVERIES], limited or len(items) > MAX_DISCOVERIES
 
 
 def ingest(queue, evidence_id, *, source_sid=None):
@@ -180,7 +199,28 @@ def ingest(queue, evidence_id, *, source_sid=None):
         if allowed and method == "GET" and len(queue.tasks()) < 400:
             queue.add("discovery", "http", url, details={"asset_id": key}, priority=40)
     if limited or response.get("truncated") or response.get("complete") is False:
-        queue.add("mapping", "manual", base, details={"gap": "discovery_capture_incomplete"})
+        from app.web_audit.completeness import record_gap
+
+        record_gap(
+            queue,
+            evidence_id,
+            source_sid,
+            base,
+            {
+                "kind": "discovery_extraction",
+                "maximum_items": MAX_DISCOVERIES,
+                "maximum_scan_chars": MAX_SCAN_CHARS,
+                "original_chars": len(response.get("html") or response.get("body") or ""),
+                "capture_complete": response.get("complete") is not False
+                and not response.get("truncated"),
+                "unprocessed_char_range": [
+                    MAX_SCAN_CHARS,
+                    len(response.get("html") or response.get("body") or ""),
+                ]
+                if len(response.get("html") or response.get("body") or "") > MAX_SCAN_CHARS
+                else None,
+            },
+        )
     return {"assets": len(set(observed)), "limited": limited}
 
 

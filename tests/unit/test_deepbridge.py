@@ -222,6 +222,11 @@ def test_overlay_has_full_answer_budget_and_no_embedded_key(tmp_path, monkeypatc
     entries = {row["id"]: row for row in value[5]["insert"]}
     assert Path(entries["deepbridge-target-browser"]["name"]).parent.name == "target-browser"
     assert Path(entries["deepbridge-recovery-ui"]["name"]).parent.name == "recovery-ui"
+    cleanup = entries["deepbridge-chat-cleanup"]
+    assert Path(cleanup["name"]).parent.name == "chat-cleanup"
+    assert Path(cleanup["config"]["sessionRoot"]).name == "sessions"
+    assert Path(cleanup["config"]["storageRoot"]).name == "storages"
+    assert Path(cleanup["config"]["stateRoot"]).name == "cleanup"
     assert "PRIVATE" not in path.read_text()
 
 

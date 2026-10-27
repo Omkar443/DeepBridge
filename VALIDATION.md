@@ -1,5 +1,44 @@
 # Validation status — 2026-10-26
 
+## Prompt and reasoning integrity
+
+- Four sequential improvements implemented and loaded: verified thinking/prompt
+  delivery, exact context/evidence restoration, explicit extraction limits and
+  exact ranged reads, and repeatable local/native/live quality benchmarks.
+- Default `CONTEXT_POLICY=verbatim` refuses overflow before model dispatch instead
+  of replacing active evidence. Existing compacted originals and active manifest
+  or checkpoint citations are restored exactly. Missing/corrupt evidence fails.
+- Final non-browser suite: **526 passed**, 173 deselected, in 88.17 seconds.
+  Full local browser run: **171 passed** in 580.87 seconds. After adding a typed
+  toggle-failure case and no-tool multipart case, **11 focused final browser cases
+  passed**. The full browser suite was not rerun after those final additions.
+- All **70 JavaScript cases** passed. Actual installed Harness checks passed exact
+  source retrieval/manifest restoration in five synthetic model requests, strict
+  capacity failure with zero model requests/handoffs, and the eight-request native
+  skill workflow. Explicit archive compatibility passed five handoffs and restart
+  resumption; it is not the default policy. Dependencies were not modified.
+- `deepbridge --reasoning-benchmark` passed its Python/Chromium cases, native
+  integrity/capacity scenarios and exact-source/restoration JavaScript tests.
+- A synthetic live-model probe first exposed an unwanted tool-response wrapper
+  on no-tool multipart/continuation requests. That transport defect was repaired,
+  regression-tested and loaded. A second run returned correct evidence IDs but
+  failed unspecified decision-label/missing-value conventions; it is not counted
+  as a reasoning pass. The benchmark now declares exact enum and array types.
+- All **three final live synthetic cases passed**: long middle-position evidence,
+  reordered policies and missing current evidence. Decisions, citations, response
+  schema and missing-value declaration matched. Visible reasoning was captured.
+  Nine logical live benchmark cases were submitted across the three attempts;
+  multipart receipt exchanges are additional transport turns. No external target
+  assessment or target-tool action was performed by those probes.
+- Final lint and format checks passed. Gateway and Harness were gracefully
+  reloaded after checking owned processes and idleness. Four profile IDs/scopes,
+  application policies and preferences were restored; audit record counts stayed
+  unchanged. Six managed memory-module files matched source.
+- Validation details are `.data/reasoning-integrity-validation.json` (local only).
+  See `REASONING_INTEGRITY.md` for policy, tools and commands. These finite checks
+  do not establish unlimited context, preserved internal model state, absence of
+  hallucinations or future provider availability.
+
 ## 0.7.0 — Persistent deep web audit engine
 
 - Implemented eight connected stages: durable orchestration, bounded cited recon,

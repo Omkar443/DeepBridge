@@ -10,6 +10,8 @@ from app.errors import GatewayError
 
 HTML = """<button aria-label="New chat"
 onclick="document.querySelector('#messages').innerHTML=''">New chat</button>
+<button class="ds-toggle-button" aria-pressed="true" onclick="this.setAttribute('aria-pressed',
+this.getAttribute('aria-pressed')==='true'?'false':'true')">DeepThink</button>
 <textarea id="composer"></textarea>
 <button aria-label="Send" id="send" onclick="start()">Send</button>
 <button aria-label="Stop" id="stop" style="display:none">Stop</button><div id="messages"></div>

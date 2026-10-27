@@ -1,10 +1,20 @@
 from fastapi import FastAPI
 
-from app.api import chat, health, models, search, target_browser, web_audit
+from app.api import (
+    chat,
+    chat_cleanup,
+    health,
+    models,
+    operations,
+    search,
+    target_browser,
+    web_audit,
+)
 from app.api.errors import install_errors
 from app.api.middleware import GatewayMiddleware
 from app.config import Settings
 from app.lifespan import make_lifespan
+from app.operations import Activity
 from app.requests import RequestLifecycle
 
 
@@ -13,6 +23,7 @@ def create_app(settings: Settings | None = None, lifespan=None) -> FastAPI:
     application = FastAPI(title="DeepSeek UI Gateway", lifespan=lifespan or make_lifespan(settings))
     application.state.settings = settings
     application.state.requests = RequestLifecycle()
+    application.state.activity = Activity()
 
     application.add_middleware(
         GatewayMiddleware, settings=settings, lifecycle=application.state.requests
@@ -21,6 +32,8 @@ def create_app(settings: Settings | None = None, lifespan=None) -> FastAPI:
     application.include_router(chat.router)
     application.include_router(models.router)
     application.include_router(health.router)
+    application.include_router(chat_cleanup.router)
+    application.include_router(operations.router)
     application.include_router(search.router)
     application.include_router(target_browser.router)
     application.include_router(web_audit.router)

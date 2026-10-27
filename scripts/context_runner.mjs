@@ -34,6 +34,7 @@ export function apply(ctx, config) {
       handoffs: events.filter(e => e.type === 'compaction/end' && !e.data.error).length,
       searchCalls: events.filter(e => e.type === 'tool/call' && e.data.name === 'web_search').length,
       readCalls: events.filter(e => e.type === 'tool/call' && e.data.name === 'read').length,
+      sourceReadCalls: events.filter(e => e.type === 'tool/call' && e.data.name === 'source_read').length,
       targetCalls: events.filter(e => e.type === 'tool/call' && e.data.name === 'target_browser').length,
       skillCalls: config.recordSkills ? events.filter(e => e.type === 'tool/call' && e.data.name === 'skill').length : undefined,
       loadedSkills: config.recordSkills ? events.filter(e => e.type === 'tool/result')

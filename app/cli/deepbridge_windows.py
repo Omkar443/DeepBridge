@@ -118,7 +118,7 @@ def ensure(args) -> dict:
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=["ensure", "stop", "open", "relay"])
+    parser.add_argument("action", choices=["ensure", "stop", "open", "relay", "update"])
     parser.add_argument("--distro", default="")
     parser.add_argument("--user", default="")
     parser.add_argument("--api-port", type=int, default=8001)
@@ -137,6 +137,11 @@ def main(argv=None) -> int:
     try:
         if args.action == "ensure":
             result = ensure(args)
+        elif args.action == "update":
+            from app.cli.update_windows import reload_gateway
+
+            payload = json.loads(sys.stdin.read(1024))
+            result = reload_gateway(payload["candidate"])
         elif args.action == "relay":
             payload = json.loads(sys.stdin.read(8192))
             result = ensure_relay_owner(args, payload["target_port"])

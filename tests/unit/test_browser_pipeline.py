@@ -17,6 +17,8 @@ from app.observability.metrics import Metrics
 from app.protocol.events import ReasoningDelta
 
 HTML = """<!doctype html><html><body>
+<button class="ds-toggle-button" aria-pressed="true" onclick="this.setAttribute('aria-pressed',
+  this.getAttribute('aria-pressed')==='true'?'false':'true')">DeepThink</button>
 <button aria-label="New chat"
   onclick="document.querySelector('#messages').innerHTML=''">New chat</button>
 <textarea></textarea>
@@ -474,6 +476,7 @@ async def test_reasoning_bound_and_ambiguous_answer_isolation(page):
 @pytest.mark.parametrize("enabled", [True, False])
 async def test_deepthink_toggle_is_stateful_and_idempotent(page, enabled):
     await page.evaluate("""() => {
+      document.querySelector('.ds-toggle-button').remove();
       window.toggleClicks = 0;
       document.body.insertAdjacentHTML('beforeend',
         '<div class="ds-toggle-button" aria-pressed="false" tabindex="0">DeepThink</div>');

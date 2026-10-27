@@ -1,0 +1,53 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {sessionActivity,nativeActivity,allJobs} from '../harness/operations/activity.mjs';
+import {turnTrace} from '../harness/operations/trace.mjs';
+import {gatewayStream} from '../harness/project-memory/transport.mjs';
+import {lastConfirmedAction} from '../harness/operations/archive.mjs';
+import {hash} from '../harness/operations/trace.mjs';
+import {DatabaseSync} from 'node:sqlite';
+import {mkdtempSync,mkdirSync,writeFileSync,rmSync} from 'node:fs';
+import {join} from 'node:path';
+import {tmpdir} from 'node:os';
+
+function session(events=[]) {return {id:'synthetic',header:{cwd:'/project'},seq:events.length,eventAt:i=>({...events[i],seq:i})};}
+test('one turn trace links tools, confirmed receipt and recovery without tool payloads',()=>{
+  const value=session([{type:'turn/start',time:1000,data:{}},{type:'tool/call',time:1100,data:{callId:'call',name:'read',arguments:'PRIVATE'}},
+    {type:'tool/result',time:1200,data:{message:{content:[{type:'tool-result',toolCallId:'call',content:'PRIVATE'}]}}},{type:'deepbridge/recovery',time:1300,data:{reason:'waiting_login'}}]);
+  const agent={status:'running',inbox:{nextTurn:[],nextStep:[]},session:value};
+  const snapshot=sessionActivity(value,agent,4000);
+  assert.equal(snapshot.tools[0].state,'confirmed');assert.equal(snapshot.tools[0].receipt.seq,2);
+  assert.equal(snapshot.tools[0].trace_id,snapshot.trace_id);
+  assert.equal(snapshot.recovery.trace_id,snapshot.trace_id);assert.equal(snapshot.wait_reason,'waiting_login');
+  assert(!JSON.stringify(snapshot).includes('PRIVATE'));
+  assert.equal(nativeActivity({agents:{list:()=>[agent]},sessions:{list:()=>[value]},jobs:{list:()=>[]}}).sessions.length,1);
+});
+test('idle checks see parent-owned and child-owned jobs as well as unowned jobs',()=>{
+  const parent={id:'parent'},child={id:'child'};
+  const ctx={agents:{list:()=>[parent,child]},jobs:{list:owner=>[{id:'shared',status:'completed'},
+    ...(owner?.id==='child'?[{id:'child-job',status:'running',ownerSession:'child'}]:[])]}};
+  assert.equal(allJobs(ctx).length,2);assert(allJobs(ctx).some(j=>j.status==='running'));
+});
+test('transport propagates the native turn trace without modifying model messages',async()=>{
+  const trace=turnTrace(session()),input={messages:[]};let sent;
+  await Array.fromAsync(gatewayStream(input,{gateway:'http://127.0.0.1:8002',session:'synthetic',epoch:0,traceId:trace},async(_url,options)=>{
+    sent=options;return new Response('data: {"choices":[{"index":0,"delta":{"content":"ok"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n',{headers:{'Content-Type':'text/event-stream'}});
+  }));
+  assert.equal(sent.headers['x-deepbridge-trace'],trace);assert(!sent.body.includes(trace));
+});
+test('persisted recovery receipt matches its original native turn without returning payloads',()=>{
+  const root=mkdtempSync(join(tmpdir(),'deepbridge-operations-'));
+  try {
+    const header={id:'synthetic',cwd:'/project'},directory=join(root,hash(header.cwd));mkdirSync(directory);
+    const path=join(directory,'project.sqlite'),db=new DatabaseSync(path);
+    db.exec('CREATE TABLE events(session TEXT,seq INTEGER,type TEXT,json TEXT)');
+    const insert=db.prepare('INSERT INTO events VALUES(?,?,?,?)');
+    const events=[{type:'turn/start',data:{}},{type:'tool/call',data:{callId:'one',name:'read',arguments:'PRIVATE'}},
+      {type:'tool/result',data:{message:{content:[{type:'tool-result',toolCallId:'one',content:'PRIVATE'}]}}}];
+    events.forEach((event,seq)=>insert.run(header.id,seq,event.type,JSON.stringify(event)));db.close();
+    const value=lastConfirmedAction(root,header);
+    assert.equal(value.receipt.seq,2);assert.equal(value.trace_id,turnTrace(session(events)));assert.equal(value.tool,'read');
+    assert(!JSON.stringify(value).includes('PRIVATE'));
+    writeFileSync(path,'corrupt database');assert.equal(lastConfirmedAction(root,header).state,'archive_unavailable');
+  } finally {rmSync(root,{recursive:true,force:true});}
+});

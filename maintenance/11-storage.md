@@ -28,3 +28,9 @@ large retained transfers/evidence, file-sharing violations on Windows.
 
 Success: bounded failure without lost evidence, valid exports, closed temporary
 resources, readable disk status and no cleanup of a running user's data.
+
+For explicit archived-chat retirement, use the Harness **Chat cleanup** panel;
+see [chat cleanup](../CHAT_CLEANUP.md). Its confirmed expiring manifest defines
+the deletion scope. Protect project files, shared evidence and uncertain receipts.
+Require a fresh authenticated idle check and graceful native shutdown. Preview
+drift or an unavailable check must retain originals. Test on disposable data only.

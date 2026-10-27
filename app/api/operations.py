@@ -1,0 +1,73 @@
+import asyncio
+
+from fastapi import APIRouter, Request
+from pydantic import BaseModel, ConfigDict, Field
+
+from app import recovery_workbench
+from app.errors import GatewayError
+from app.updates import gateway_idle
+
+router = APIRouter()
+
+
+@router.get("/internal/operations/status")
+async def status(request: Request):
+    return request.app.state.activity.snapshot(request.app)
+
+
+class Candidate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    candidate: str = Field(pattern=r"^[a-f0-9]{64}$")
+
+
+@router.get("/internal/operations/updates")
+async def updates(request: Request):
+    state = await asyncio.to_thread(request.app.state.updates.status)
+    state["idle"] = gateway_idle(request.app)
+    return state
+
+
+@router.post("/internal/operations/updates/stage")
+async def stage(request: Request):
+    return await request.app.state.updates.stage()
+
+
+@router.post("/internal/operations/updates/drain")
+async def drain(body: Candidate, request: Request):
+    app = request.app
+    try:
+        app.state.updates.releases.approved(body.candidate)
+    except (OSError, ValueError):
+        raise GatewayError(
+            "update_unverified", "Stage and validate the current source first.", 409
+        ) from None
+    if not gateway_idle(app):
+        return {"state": "waiting_for_idle"}
+    app.state.scheduler.accepting = False
+    app.state.requests.accepting = False
+    app.state.updates.value = {"state": "draining", "candidate": body.candidate}
+    app.state.updates.save()
+    return {"state": "drained", "running": app.state.updates.releases.running}
+
+
+class RecoveryAction(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    operation: str = Field(max_length=32)
+    target: str | None = Field(default=None, pattern=r"^[a-f0-9]{16}$")
+    action_id: str | None = Field(default=None, pattern=r"^[a-f0-9]{32}$")
+    login_id: str | None = Field(default=None, pattern=r"^[a-f0-9]{32}$")
+    fingerprint: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
+
+
+@router.get("/internal/operations/recovery")
+async def recovery(request: Request):
+    return recovery_workbench.snapshot(request.app)
+
+
+@router.post("/internal/operations/recovery/action")
+async def recover(body: RecoveryAction, request: Request):
+    if not request.app.state.requests.accepting:
+        raise GatewayError("server_stopping", "An update is reconnecting the gateway.", 503)
+    return await request.app.state.requests.run(
+        lambda: recovery_workbench.act(request.app, **body.model_dump())
+    )

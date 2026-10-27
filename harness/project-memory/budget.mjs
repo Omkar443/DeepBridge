@@ -65,7 +65,9 @@ export async function contextBudget(options, gateway, signal, fetchImpl = fetch,
   const validTimeout = !result || result.transport_timeout_ms === undefined ||
     (Number.isSafeInteger(result.transport_timeout_ms) && result.transport_timeout_ms > 0 &&
       result.transport_timeout_ms <= 2147483647);
-  if (!result || !validBytes || !validTimeout || !Number.isSafeInteger(result.limit_chars) || result.limit_chars <= 0 ||
+  if (!result || !validBytes || !validTimeout ||
+      (result.context_policy !== undefined && !['verbatim','archive'].includes(result.context_policy)) ||
+      !Number.isSafeInteger(result.limit_chars) || result.limit_chars <= 0 ||
       !Number.isSafeInteger(result.serialized_chars) || result.serialized_chars < 0 ||
       !Number.isSafeInteger(result.handoff_chars) || result.handoff_chars < 1 ||
       result.handoff_chars > result.limit_chars || typeof result.fits !== 'boolean' ||

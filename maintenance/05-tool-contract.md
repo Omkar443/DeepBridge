@@ -19,6 +19,11 @@ contract”, rejected finding/coverage fields, duplicate or unknown tool-call ID
    malformed tool-looking text into a successful prose answer or execute a
    partially parsed call. Same-chat format correction is bounded and applies
    only after a completed response; uncertain sends are never replayed.
+   Verify the completed-turn receipt before correction when available, then
+   check that same receipt and chat URL again immediately before Send. Older
+   virtual rows remounting must not invalidate an unchanged completed pair.
+   A changed/missing captured receipt or an actual chat edit still blocks Send;
+   never replace a captured receipt with a newer turn to bypass that guard.
 5. Run `deepbridge --self-test 5` and the module 4 native plugin tests if changing
    the transport envelope. Preserve SSE finalization and cancellation semantics.
 

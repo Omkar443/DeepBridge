@@ -8,15 +8,23 @@ from app.config import Settings
 from app.conversations.store import ConversationStore
 from app.observability.logging import configure
 from app.observability.metrics import Metrics
+from app.operations import Activity
 from app.scheduler.scheduler import EmbeddedScheduler
 from app.service import ChatService
 from app.target_browser import TargetBrowserManager
+from app.updates import Releases, UpdateState
 
 
 def make_lifespan(settings: Settings):
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         configure(settings.log_level)
+        app.state.activity = Activity(
+            settings.browser_profile_path.parent / "operations/activity.json"
+        )
+        # Application code releases are shared across browser channels/profiles.
+        # The native coordinator resolves this same application-owned directory.
+        app.state.updates = UpdateState(Releases())
         pool, metrics = WorkerPool(), Metrics()
         manager = BrowserManager(settings, pool, metrics)
         scheduler = EmbeddedScheduler(pool, settings)
