@@ -134,10 +134,20 @@ installed SDK/preset layout; skills-check validates the bundled library without
 calling a model. A diagnostic marked unavailable or unverified is not a pass.
 The default local endpoints are gateway 8001, WSL relay 8002 and Harness 3081.
 
-In Harness, check these sidebar actions:
+In Harness, open **Settings** and check these sections:
 
-- **Operations**: live activity, **Safe updates**, and **Recovery workbench**.
+- **DeepBridge**: Activity, Updates and Recovery.
+- **Skills & labs**: installed/effective versions and registered candidate labs.
+- **Target budgets**: limits shared by managed target-tool callers after declaration.
+- **Retest & reports**: evidence comparison and reviewed redacted JSON download.
+- **Offline rehearsal**: create a local example and run an isolated failure scenario.
 - **Chat cleanup**: archived-chat selection and a preview before confirmation.
+
+The seven added web skills ship as candidates. Evaluate each under **Skills & labs**
+and promote its passing version. Startup/sync preserves promotions and does not
+bypass this gate. Setup's Python and matching Chromium support local labs and
+rehearsals; no additional service or API key is needed. Receipts/HAR fixtures stay
+local and are excluded from Git. See [OPERATIONS.md](OPERATIONS.md) for scope and limits.
 
 The associated tools, project memory and bundled skills load through the managed
 presets. Always start through `deepbridge` to get these customizations; starting

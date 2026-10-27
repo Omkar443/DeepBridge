@@ -1,0 +1,3 @@
+interface:
+  display_name: "Authorization Lifecycle"
+  short_description: "Check permissions across account lifecycle changes"

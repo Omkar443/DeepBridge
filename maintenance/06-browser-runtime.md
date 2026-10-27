@@ -26,3 +26,8 @@ unsupported interpreter, or failure after a dependency update.
 
 Success: correct executable launches locally; worker leases survive bounded
 failure/recovery; no running jobs killed; original profile preserved.
+
+Offline rehearsal ownership is `app/offline_rehearsal.py` and its authenticated
+operations API. Area 6 includes real HAR/browser fixtures for all four failure
+classes, unmatched HTTP/WebSocket blocking, hash integrity and interrupted receipts.
+Keep fresh offline contexts, service-worker blocking and no signed-in profile.

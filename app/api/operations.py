@@ -71,3 +71,30 @@ async def recover(body: RecoveryAction, request: Request):
     return await request.app.state.requests.run(
         lambda: recovery_workbench.act(request.app, **body.model_dump())
     )
+
+
+class SkillSelection(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    name: str = Field(pattern=r"^[a-z0-9]+(?:-[a-z0-9]+)*$", max_length=64)
+    version: str = Field(pattern=r"^[a-f0-9]{64}$")
+
+
+@router.get("/internal/operations/skills")
+async def skills(request: Request):
+    return await asyncio.to_thread(request.app.state.skill_readiness.snapshot)
+
+
+@router.post("/internal/operations/skills/evaluate")
+async def evaluate_skill(body: SkillSelection, request: Request):
+    if not request.app.state.requests.accepting:
+        raise GatewayError("server_stopping", "A gateway update is reconnecting.", 503)
+    return await request.app.state.skill_readiness.start(body.name, body.version)
+
+
+@router.post("/internal/operations/skills/promote")
+async def approve_skill(body: SkillSelection, request: Request):
+    if not request.app.state.requests.accepting:
+        raise GatewayError("server_stopping", "A gateway update is reconnecting.", 503)
+    return await asyncio.to_thread(
+        request.app.state.skill_readiness.approve, body.name, body.version
+    )

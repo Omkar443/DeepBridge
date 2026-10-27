@@ -1,3 +1,3 @@
 {"name":"deepbridge-chat-cleanup","version":"1.0.0","type":"module",
 "exports":{".":"./index.mjs","./client":"./client.js","./package.json":"./package.json"},
-"dsh":{"client":{"inject":["@deepseek-ai/dsh-client-ui-sidebar"],"platform":"web"}}}
+"dsh":{"client":{"inject":["@deepseek-ai/dsh-client-ui-settings-general"],"platform":"web"}}}

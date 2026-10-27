@@ -527,7 +527,18 @@ def full_history_presets(
                 link.symlink_to(dependencies.resolve(), target_is_directory=True)
     # Native filesystem provider reads bodies on demand. No source repository or
     # external skills installation is required on the destination computer.
-    shutil.copytree(ROOT / "harness/skills", directory / "skills", dirs_exist_ok=True)
+    labs = ROOT / "harness/skill-labs.json"
+    candidates = set(json.loads(labs.read_text())) if labs.is_file() else set()
+    shutil.copytree(
+        ROOT / "harness/skills",
+        directory / "skills",
+        dirs_exist_ok=True,
+        ignore=lambda root, names: (
+            [name for name in names if name in candidates]
+            if Path(root) == ROOT / "harness/skills"
+            else []
+        ),
+    )
     plugin = directory / "project-memory"
     memory_config = {
         "archiveRoot": str((archive_root or project_archive_root()).resolve()),
@@ -684,6 +695,9 @@ def harness_overlay(path, args, timeout, presets=None):
                                 "releaseRoot": str(ROOT / ".data/operations/releases"),
                                 "archiveRoot": str(project_archive_root()),
                                 "nativeVersion": source_version(source_manifest(ROOT)),
+                                "bundledSkillRoot": str(ROOT / "harness/skills"),
+                                "managedSkillRoot": str(presets.parent / "skills"),
+                                "project": str(args.project or Path.cwd()),
                             },
                         },
                         {
@@ -1130,7 +1144,16 @@ def main(argv=None):
             if args.skills_sync:
                 print(
                     json.dumps(
-                        skills.sync(ROOT / "harness/skills", state_directory() / "skills"), indent=2
+                        skills.sync(
+                            ROOT / "harness/skills",
+                            state_directory() / "skills",
+                            excluded_names=json.loads(
+                                (ROOT / "harness/skill-labs.json").read_text()
+                            )
+                            if (ROOT / "harness/skill-labs.json").is_file()
+                            else (),
+                        ),
+                        indent=2,
                     )
                 )
             elif args.skill_new:

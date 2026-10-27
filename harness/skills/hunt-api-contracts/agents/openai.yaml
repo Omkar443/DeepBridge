@@ -1,0 +1,3 @@
+interface:
+  display_name: "API Contract Testing"
+  short_description: "Test API schemas, stateful flows and policy invariants"

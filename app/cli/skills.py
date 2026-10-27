@@ -114,7 +114,7 @@ def project_skill_root(directory):
     return directory / ".agents/skills"
 
 
-def sync(source, destination):
+def sync(source, destination, *, excluded_names=()):
     """Publish complete skill bundles to the watched managed root, without restarts."""
     for path in (source, destination):
         if path.is_symlink() or (hasattr(path, "is_junction") and path.is_junction()):
@@ -130,7 +130,16 @@ def sync(source, destination):
     staged = Path(tempfile.mkdtemp(prefix=".skills-stage-", dir=destination.parent)).resolve()
     added, updated = 0, 0
     try:
-        shutil.copytree(source, staged, dirs_exist_ok=True)
+        shutil.copytree(
+            source,
+            staged,
+            dirs_exist_ok=True,
+            ignore=lambda directory, names: (
+                [name for name in names if name in excluded_names]
+                if Path(directory) == source
+                else []
+            ),
+        )
         validate(staged)
         destination.mkdir(exist_ok=True)
         # Attribution/resources land before new entrypoints become discoverable.

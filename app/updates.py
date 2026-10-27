@@ -276,5 +276,7 @@ def gateway_idle(app):
         or any(s.active_action_id or s.lock.locked() for s in sessions.values())
         or getattr(targets, "tasks", set())
         or getattr(targets, "opening", set())
+        or getattr(getattr(app.state, "skill_readiness", None), "running", False)
+        or getattr(getattr(app.state, "rehearsals", None), "running", False)
         or getattr(targets, "retiring", {})
     )

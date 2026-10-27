@@ -34,3 +34,8 @@ Deep workflow ownership: see `WEB_AUDIT.md` and `app/web_audit/` for queue, reco
 map, recipes, identity proof, verification, coverage and benchmarks. Diagnose its
 typed reason before changing target transport. Search/operator limitations and
 manual reasoning tasks are explicit; do not suppress them or fabricate coverage.
+
+Shared budget ownership: `app/shared_budgets.py` and `shared_budget_transport.py`.
+Retest/report ownership: `app/retest_workbench.py`, `app/api/retest.py`.
+Area 9 registers their real request, identity, stale-snapshot and integrity tests.
+These settings must not dispatch target requests or accept labels as identity proof.

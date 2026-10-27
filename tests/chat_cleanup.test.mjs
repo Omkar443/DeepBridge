@@ -36,11 +36,11 @@ test('storage boundaries reject traversal, project files, links and shared evide
   } finally {rmSync(root,{recursive:true,force:true});}
 });
 
-test('cleanup uses the supported footer slot and accessible dialog',()=>{
+test('cleanup uses the native settings section without an extra footer action',()=>{
   let renderer,slot;
   installCleanupUI({slots:{inject:(_name,fn)=>fn(),register:(value,component)=>{slot=value;renderer=component;}}},
     {createElement:()=>null});
-  assert.equal(slot.name,'sidebar.footer.action');assert.equal(slot.id,'deepbridge-chat-cleanup');assert.equal(typeof renderer,'function');
+  assert.equal(slot.name,'settings.section');assert.equal(slot.id,'deepbridge-chat-cleanup');assert.equal(slot.label(),'Chat cleanup');assert.equal(typeof renderer,'function');
 });
 
 test('session path encodings are injective for unsafe ids and bounded for projects',()=>{

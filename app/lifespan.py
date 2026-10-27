@@ -46,6 +46,8 @@ def make_lifespan(settings: Settings):
         finally:
             scheduler.accepting = False
             await app.state.requests.shutdown(settings.shutdown_timeout_seconds)
+            await app.state.skill_readiness.close()
+            await app.state.rehearsals.close()
             await service.shutdown()
             await target_browser.close()
             await manager.close()

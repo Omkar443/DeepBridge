@@ -6,8 +6,9 @@ import {promisify} from 'node:util';
 import {fileURLToPath} from 'node:url';
 import {hash,namespace} from './trace.mjs';
 import {lastConfirmedAction} from './archive.mjs';
+import {nativeSkillSnapshot,promoteSkill} from './skills.mjs';
 export const name='deepbridge-operations';
-export const inject=['webServer','connection','agents','sessions','jobs','sessionPersistence'];
+export const inject=['webServer','connection','agents','sessions','jobs','sessionPersistence','skills'];
 export function apply(ctx,config) {
   if(!/^http:\/\/127\.0\.0\.1:\d+$/.test(config.gateway))throw Error('Operations requires the owned gateway.');
   mkdirSync(config.stateRoot,{recursive:true,mode:0o700});
@@ -18,10 +19,28 @@ export function apply(ctx,config) {
   async function gateway(path,body) {
     const response=await fetch(config.gateway+'/internal/operations/'+path,{method:body?'POST':'GET',redirect:'error',
       headers:{Authorization:'Bearer '+(process.env.SEEKBRIDGE_API_KEY||''),'Content-Type':'application/json'},
-      body:body?JSON.stringify(body):undefined,signal:AbortSignal.timeout(5000)});
-    if(!response.ok)throw Error('Gateway operation unavailable ('+response.status+').');return response.json();
+      body:body?JSON.stringify(body):undefined,signal:AbortSignal.timeout(path==='skills'?15000:5000)});
+    const value=await response.json();
+    if(!response.ok)throw Error(typeof value.error?.message==='string'?value.error.message.slice(0,240):'Gateway operation unavailable ('+response.status+').');return value;
   }
   async function dispatch(body) {
+    if(body.op==='rehearsals')return gateway('rehearsals');
+    const rehearsalOps={create_rehearsal:'create',preview_rehearsal:'preview',run_rehearsal:'run',remove_rehearsal:'remove'};
+    if(Object.hasOwn(rehearsalOps,body.op))return gateway('rehearsals/'+rehearsalOps[body.op],body.change);
+    if(body.op==='retest')return gateway('retest');
+    const retestOps={compare_evidence:'compare',review_evidence:'review',prepare_report:'prepare',export_report:'export',retest_checkpoint:'checkpoint'};
+    if(Object.hasOwn(retestOps,body.op))return gateway('retest/'+retestOps[body.op],body.change);
+    if(body.op==='budgets')return gateway('budgets');
+    if(body.op==='save_budget')return gateway('budgets/policy',body.change);
+    if(body.op==='skills'){
+      const [value,native]=await Promise.all([gateway('skills'),nativeSkillSnapshot(ctx,config,body.session_id)]);
+      return {...value,native};
+    }
+    if(body.op==='evaluate_skill')return gateway('skills/evaluate',{name:body.name,version:body.version});
+    if(body.op==='promote_skill'){
+      await gateway('skills/promote',{name:body.name,version:body.version});
+      return promoteSkill(config,body.name,body.version);
+    }
     if(body.op==='snapshot') {
       const native=nativeActivity(ctx);let remote;
       try{remote={state:'connected',...await gateway('status')};}

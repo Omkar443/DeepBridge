@@ -157,6 +157,9 @@ def test_full_history_policy_preserves_tools_and_source(tmp_path, timeout):
     changed = (target / "standard/agent.cordis.yml").read_text()
     assert "project-memory" in changed and "archiveRoot" in changed
     assert (tmp_path / "managed/target-browser/index.mjs").is_file()
+    # Startup must never turn a bundled candidate into an active skill without its lab gate.
+    candidates = json.loads((bridge.ROOT / "harness/skill-labs.json").read_text())
+    assert all(not (tmp_path / "managed/skills" / name).exists() for name in candidates)
     assert "@deepseek-ai/dsh-compaction-basic" not in changed
     assert "- id: tool-result-pruner\n      disabled: true" in changed
     assert "name: '@deepseek-ai/dsh-tool-fs'" in changed

@@ -45,9 +45,8 @@ async def verify(url, work):
                 ),
                 encoding="utf-8",
             )
-            await page.get_by_role("button", name="Archived chat cleanup", exact=True).click(
-                timeout=20000
-            )
+            await page.get_by_role("button", name="Settings", exact=True).click(timeout=20000)
+            await page.get_by_role("button", name="Chat cleanup", exact=True).click(timeout=20000)
             await page.get_by_label(re.compile("Archived cleanup fixture A")).check(timeout=20000)
             await page.get_by_role("button", name="Preview cleanup", exact=True).click()
             await page.get_by_label(re.compile("Keep output:.*result.txt")).check(timeout=20000)
@@ -67,17 +66,16 @@ async def verify(url, work):
             await page.get_by_role("button", name="Clear temporary data", exact=True).click()
             await page.get_by_text(re.compile(r"Cleanup completed[.]")).wait_for(timeout=20000)
             assert await page.get_by_label(re.compile("Archived cleanup fixture B")).count() == 1
-            await page.get_by_role("button", name="Close", exact=True).click()
-            await page.get_by_role("button", name="Harness operations", exact=True).click()
+            await page.get_by_role("button", name="DeepBridge", exact=True).click()
             await page.get_by_text("synthetic-worker", exact=True).wait_for(timeout=20000)
-            await page.get_by_role("button", name="Safe updates", exact=True).click()
+            await page.get_by_role("tab", name="Updates", exact=True).click()
             await page.get_by_role("button", name="Stage and validate", exact=True).click()
             activate = page.get_by_role("button", name="Activate when idle", exact=True)
             await activate.wait_for(timeout=20000)
             await activate.click(timeout=30000)
             cancel = page.get_by_role("button", name="Cancel pending update", exact=True)
             await cancel.click(timeout=20000)
-            await page.get_by_role("button", name="Recovery workbench", exact=True).click()
+            await page.get_by_role("tab", name="Recovery", exact=True).click()
             await page.get_by_role("button", name="Inspect receipt", exact=True).click(
                 timeout=20000
             )
@@ -86,6 +84,77 @@ async def verify(url, work):
                 await page.get_by_role("button", name="Recheck confirmed GET", exact=True).count()
                 == 0
             )
+            await page.get_by_role("button", name="Skills & labs", exact=True).click()
+            await page.get_by_label("Find a skill").fill("hunt-api-contracts")
+            skill = page.get_by_role("group", name="hunt-api-contracts", exact=True)
+            assert await skill.get_by_role("button", name="Promote", exact=True).is_disabled()
+            await skill.get_by_role("button", name="Evaluate", exact=True).click()
+            await skill.get_by_text("Evaluation: passed", exact=True).wait_for(timeout=20000)
+            await skill.get_by_role("button", name="Promote", exact=True).click()
+            await skill.get_by_role("button", name="Available", exact=True).wait_for(timeout=20000)
+            await page.screenshot(path=str(ROOT / ".tmp/settings-skills-preview.png"))
+            await page.get_by_role("button", name="Target budgets", exact=True).click()
+            await page.get_by_label("Enforce shared limits").check()
+            await page.get_by_label("Requests per window", exact=True).fill("12")
+            await page.get_by_role("button", name="Save shared limits", exact=True).click()
+            await page.get_by_text(
+                "Shared limits saved. Existing usage is retained.", exact=True
+            ).wait_for(timeout=20000)
+            await page.get_by_text("12", exact=True).wait_for(timeout=10000)
+            await page.get_by_label("Target", exact=True).select_option("d" * 16)
+            assert (
+                await page.get_by_label("Requests per window", exact=True).input_value() == "1000"
+            )
+            await page.get_by_label("Target", exact=True).select_option("c" * 16)
+            assert await page.get_by_label("Requests per window", exact=True).input_value() == "12"
+            await page.screenshot(path=str(ROOT / ".tmp/settings-budgets-preview.png"))
+            await page.get_by_role("button", name="Retest & reports", exact=True).click()
+            await page.get_by_label("Baseline evidence", exact=True).select_option(index=2)
+            await page.get_by_label("Later evidence", exact=True).select_option(index=1)
+            await page.get_by_role("button", name="Compare evidence", exact=True).click()
+            await page.get_by_label("Reviewed outcome", exact=True).select_option("fixed")
+            await page.get_by_label("Review note", exact=True).fill(
+                "Verified the denial under the same anonymous conditions."
+            )
+            await page.get_by_label(
+                "I verified the relevant conditions for this outcome.", exact=True
+            ).check()
+            await page.get_by_role("button", name="Save reviewed outcome", exact=True).click()
+            await page.get_by_text("Reviewed outcome saved.", exact=True).wait_for(timeout=15000)
+            await page.get_by_label(re.compile("Include review")).check()
+            await page.get_by_role("button", name="Prepare redacted bundle", exact=True).click()
+            await page.get_by_text("Review redacted document", exact=True).click()
+            await page.get_by_label(
+                "I reviewed this redacted document for sharing.", exact=True
+            ).check()
+            async with page.expect_download() as downloaded:
+                await page.get_by_role(
+                    "button", name="Download reviewed bundle", exact=True
+                ).click()
+            download = await downloaded.value
+            document = json.loads(await asyncio.to_thread(Path(await download.path()).read_text))
+            assert document["comparisons"][0]["outcome"] == "fixed"
+            assert "fixture.invalid" not in json.dumps(document)
+            await page.screenshot(path=str(ROOT / ".tmp/settings-retest-preview.png"))
+            await page.get_by_role("button", name="Offline rehearsal", exact=True).click()
+            await page.get_by_role("button", name="Create sanitized fixture", exact=True).click()
+            await page.get_by_text("Sanitized fixture preview", exact=True).wait_for(timeout=15000)
+            run = page.get_by_role("button", name="Run local rehearsal", exact=True)
+            assert await run.is_disabled()
+            await page.get_by_label("I inspected this sanitized local fixture.", exact=True).check()
+            await run.click()
+            await page.get_by_role("group", name="Result · passed", exact=True).wait_for(
+                timeout=15000
+            )
+            await page.screenshot(path=str(ROOT / ".tmp/settings-rehearsal-preview.png"))
+            await page.get_by_role("button", name="Remove local fixture", exact=True).click()
+            await page.get_by_text("Local fixture removed.", exact=True).wait_for(timeout=10000)
+            await page.emulate_media(color_scheme="dark")
+            await page.set_viewport_size({"width": 640, "height": 800})
+            assert await page.locator(".db-settings").evaluate(
+                "el=>el.scrollWidth<=el.clientWidth+1"
+            )
+            await page.screenshot(path=str(ROOT / ".tmp/settings-narrow-preview.png"))
             assert not errors, errors
             return {
                 "native_ui": True,
@@ -97,6 +166,13 @@ async def verify(url, work):
                 "activity_dashboard": True,
                 "staging_and_cancel_ui": True,
                 "uncertain_receipt_inspection": True,
+                "settings_integration": True,
+                "skill_evaluation_and_promotion": True,
+                "shared_budget_settings": True,
+                "reviewed_retest_export": True,
+                "offline_rehearsal_settings": True,
+                "budget_target_switch_isolated": True,
+                "narrow_layout_no_overflow": True,
                 "page_errors": len(errors),
             }
         except Exception:

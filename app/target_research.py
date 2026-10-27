@@ -19,6 +19,7 @@ from app.target_policy import public_url, target_origin
 
 class TargetResearch:
     async def _close_research(self, session):
+        self._release_budget_leases(session)
         context, session.research_context = session.research_context, None
         session.research_page = None
         session.research_source_hash = None
@@ -128,6 +129,7 @@ class TargetResearch:
                     session.research_crashed = True
 
             page.on("crash", crashed)
+            self._watch_budget_requests(session, context)
             await context.route("**/*", lambda route: self._route(session, route))
             await context.route_web_socket("**/*", lambda socket: socket.close())
             await self._research_bootstrap(session, session.origin + "/")
@@ -156,8 +158,16 @@ class TargetResearch:
     async def _native_fetch(self, session, url, method, body, headers, capture_bytes):
         # Playwright evaluate has no per-call timeout. Bound driver failures too,
         # without replaying a request that might already have reached the target.
-        async with asyncio.timeout(30):
-            return await self._native_fetch_once(session, url, method, body, headers, capture_bytes)
+        capture_bytes = self.budgets.capture_limit(session.origin, capture_bytes)
+        try:
+            async with asyncio.timeout(30):
+                return await self._native_fetch_once(
+                    session, url, method, body, headers, capture_bytes
+                )
+        except Exception:
+            if session.budget_error is not None:
+                raise session.budget_error from None
+            raise
 
     async def _native_fetch_once(self, session, url, method, body, headers, capture_bytes):
         page = session.research_page
@@ -216,7 +226,12 @@ class TargetResearch:
             task.add_done_callback(finished)
 
         page.on("response", observed)
-        session.native_request = {"url": url, "method": method, "body": body}
+        session.native_request = {
+            "url": url,
+            "method": method,
+            "body": body,
+            "capture_bytes": capture_bytes,
+        }
         started = perf_counter()
         try:
             value = await page.evaluate(

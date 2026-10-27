@@ -1,6 +1,6 @@
 # Archived chat cleanup
 
-Open **Chat cleanup** at the bottom of the Harness sidebar. Archive a chat from
+Open **Settings → Chat cleanup** in Harness. Archive a chat from
 its normal menu first; select up to 50 archived chats here, then preview.
 
 - **Delete chat and temporary data** retires native conversation files,

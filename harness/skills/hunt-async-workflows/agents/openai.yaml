@@ -1,0 +1,3 @@
+interface:
+  display_name: "Asynchronous Workflow Security"
+  short_description: "Check queued jobs, exports and result permissions"

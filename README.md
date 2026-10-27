@@ -14,7 +14,7 @@ or Linux-only installer.
 |---|---|
 | `app/`, `deepbridge.py`, `seekbridge.py` | Gateway, Windows/WSL launcher, browser controls, update and recovery services |
 | `harness/project-memory/`, `website-search/`, `target-browser/`, `recovery-ui/` | Context/preset customizations, search, target tools and recovery notices |
-| `harness/operations/`, `harness/chat-cleanup/` | Activity dashboard, safe updates, recovery workbench and archived-chat cleanup |
+| `harness/operations/`, `harness/chat-cleanup/` | Native Settings for activity, updates, recovery, skill labs, shared budgets, retest reports, offline rehearsal and chat cleanup |
 | `harness/skills/`, `harness/audit-recipes/` | Bundled testing skills, required references, attribution and audit recipes |
 | `scripts/`, `maintenance/`, `tests/`, templates and dependency constraints | Setup, maintenance, reproducible checks and configuration defaults |
 
@@ -36,7 +36,8 @@ The `web_audit` tool adds a resumable work queue, bounded recon/search, applicat
 mapping, feature-selected procedures, owned-account comparisons, evidence-gated
 verification and discovered-map coverage. See [WEB_AUDIT.md](WEB_AUDIT.md) for
 commands, extensions and the six local benchmarks (`deepbridge --audit-benchmark`).
-There are 115 native skills and 15 recipe packs; context-dependent testing still
+There are 122 bundled skills (115 baseline and seven evaluated candidates) and
+15 recipe packs; context-dependent testing still
 uses the model and actual browser evidence.
 
 ## Features
@@ -54,10 +55,12 @@ automatic original-evidence restoration and exact long-line source reads. See
   continuation sends the current query and captures citations from that answer.
 - Visible, persistent recovery notices explain format repair, network waits,
   website verification and confirmed exhausted-chat replacement.
-- An **Operations** sidebar panel shows parent/child agents, jobs, queued work,
+- Native **Settings → DeepBridge** shows parent/child agents, jobs, queued work,
   browser workers, wait reasons and shared trace IDs. It stages source updates,
   waits for idle services, verifies reload health and offers receipt-based
-  recovery. See [OPERATIONS.md](OPERATIONS.md).
+  recovery. Separate settings sections provide skill evaluation/promotion,
+  shared target budgets, reviewed retest reports and isolated offline HAR rehearsal.
+  See [OPERATIONS.md](OPERATIONS.md).
 - **Chat cleanup** previews archived-chat retirement, requires confirmation and
   lets you keep selected generated outputs while preserving project files and
   shared evidence. See [CHAT_CLEANUP.md](CHAT_CLEANUP.md).

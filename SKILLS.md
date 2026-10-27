@@ -50,11 +50,20 @@ is guidance, not a guarantee that every vulnerability or unsupported test is cov
 
 Six additional web-only guides route the persistent engine: `web-audit-orchestration`,
 `web-recon-discovery`, `web-surface-mapping`, `web-workflow-testing`,
-`web-evidence-verification`, `web-coverage-gates`. Total: 115 native skills.
+`web-evidence-verification`, `web-coverage-gates`. These form the 115-skill baseline.
 The engine selects 15 feature-based recipe packs; detailed vulnerability skills
 remain on-demand. `needs_analysis` is work for the agent to perform with existing
 tools and permissions, followed by evidence-backed assessment.
 See [WEB_AUDIT.md](WEB_AUDIT.md) for contracts, customization and benchmarks.
+
+Seven candidates bring the bundled total to **122**: `hunt-api-contracts`,
+`hunt-async-workflows`, `hunt-authorization-lifecycle`, `hunt-realtime-streams`,
+`hunt-resource-consumption`, `hunt-scim-provisioning` and `hunt-xs-leaks`.
+Open **Settings → Skills & labs**, evaluate the exact bundled version with its
+pinned local positive/negative lab, then promote it. Startup and `--skills-sync`
+exclude candidates from automatic copying and preserve existing promoted bundles.
+The panel distinguishes installed sources and effective session availability.
+See [OPERATIONS.md](OPERATIONS.md).
 
 ## Add a skill with a short command
 

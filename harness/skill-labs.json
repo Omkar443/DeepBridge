@@ -1,0 +1,67 @@
+{
+  "hunt-api-contracts": {
+    "sha256": "5afb48a2a40bae02a5d80eaf0e6eccb78e1f9ba4eea978041215d1e1dd548918",
+    "minimum_cases": 5,
+    "dependencies": [
+      "python"
+    ],
+    "controls": "positive_negative",
+    "kind": "offline"
+  },
+  "hunt-async-workflows": {
+    "sha256": "2fd2a0b24be85a817c9cb9b21df0573602fcba7f5345e23895bec501ab9ab50c",
+    "minimum_cases": 5,
+    "dependencies": [
+      "python"
+    ],
+    "controls": "positive_negative",
+    "kind": "offline"
+  },
+  "hunt-authorization-lifecycle": {
+    "sha256": "eba6dc2442861d0e99c415cb07021a8750b0f893e5aff525c066cd0abc679ac5",
+    "minimum_cases": 5,
+    "dependencies": [
+      "python"
+    ],
+    "controls": "positive_negative",
+    "kind": "offline"
+  },
+  "hunt-realtime-streams": {
+    "sha256": "55dcf1d6dbb63fa3a846722df1f8dbcff7461b7fbb2b917c550600c064901f86",
+    "minimum_cases": 6,
+    "dependencies": [
+      "python"
+    ],
+    "controls": "positive_negative",
+    "kind": "offline"
+  },
+  "hunt-resource-consumption": {
+    "sha256": "e0784141981c07b14d2c93a9341ee4676be886a65c56366f0f9eff913a87860d",
+    "minimum_cases": 6,
+    "dependencies": [
+      "python"
+    ],
+    "controls": "positive_negative",
+    "kind": "offline"
+  },
+  "hunt-scim-provisioning": {
+    "sha256": "077e5f0fe3275a0c8555596a51a3b6ef7f76a2ea706e6c2676508773aa447648",
+    "minimum_cases": 5,
+    "dependencies": [
+      "python"
+    ],
+    "controls": "positive_negative",
+    "kind": "offline"
+  },
+  "hunt-xs-leaks": {
+    "sha256": "6e7b8d9cbbe45863248c3d317b2ab763c3780ef255aefe953c42fbd9be121688",
+    "minimum_cases": 8,
+    "dependencies": [
+      "python",
+      "playwright",
+      "chromium"
+    ],
+    "controls": "positive_negative",
+    "kind": "browser"
+  }
+}

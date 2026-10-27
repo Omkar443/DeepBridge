@@ -1,5 +1,6 @@
 """Disposable native Harness host with a loopback-only fake gateway; no model calls."""
 
+import asyncio
 import hashlib
 import json
 import os
@@ -14,6 +15,11 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from app.cli import deepbridge as bridge
+from app.offline_rehearsal import OfflineRehearsals
+from app.retest_workbench import RetestWorkbench
+from app.shared_budgets import SharedBudgets
+from app.skill_readiness import SkillReadiness
+from app.target_audit import AuditStore
 from app.updates import Releases
 
 
@@ -30,6 +36,56 @@ def main():
     calls = {"model_requests": 0}
     releases = Releases(root=bridge.ROOT, directory=work / "releases")
     update_state = {"state": "idle", "candidate": None}
+    readiness = SkillReadiness(bridge.ROOT, personal=[], directory=work / "skill-evaluations")
+    budget_db = sqlite3.connect(work / "budgets.sqlite", check_same_thread=False)
+    budgets = SharedBudgets(budget_db)
+    audit = AuditStore(work / "audit")
+    audit.db.close()
+    audit.db = sqlite3.connect(work / "audit/audit.sqlite", check_same_thread=False)
+    audit.db.row_factory = sqlite3.Row
+    retest = RetestWorkbench(audit)
+    audit_lock = threading.RLock()
+    rehearsals = OfflineRehearsals(work / "rehearsals")
+
+    # The native fixture checks settings transport/rendering. Real Chromium HAR
+    # behavior is independently exercised by test_offline_rehearsal on Windows.
+    async def fixture_replay(_identity):
+        return {
+            "state": "passed",
+            "observed": "SyntaxError",
+            "response_attempts": 1,
+            "unmatched_http_blocked": True,
+            "websocket_blocked": True,
+            "offline": True,
+        }
+
+    rehearsals.replay = fixture_replay
+    for tag, status in (("a", 200), ("b", 403)):
+        snapshot = audit.snapshot(
+            "c" * 16,
+            {
+                "sources": {"app.py": tag * 64},
+                "checks": [{"id": "auth"}],
+                "scope": {"origin": "https://fixture.invalid"},
+            },
+        )
+        audit.capture(
+            "c" * 16,
+            {
+                "operation": "get",
+                "method": "GET",
+                "origin": "https://fixture.invalid",
+                "path": "/private",
+                "identity": "anonymous",
+                "snapshot_id": snapshot["snapshot_id"],
+                "response": {
+                    "status": status,
+                    "body": str(status),
+                    "complete": True,
+                    "truncated": False,
+                },
+            },
+        )
 
     class Gateway(BaseHTTPRequestHandler):
         def log_message(self, *_args):
@@ -41,6 +97,31 @@ def main():
             value = {"request_timeout_seconds": 900}
             if self.path == "/internal/operations/updates":
                 value = {**releases.status(), **update_state, "idle": True}
+            elif self.path == "/internal/operations/skills":
+                value = readiness.snapshot()
+            elif self.path == "/internal/operations/retest":
+                with audit_lock:
+                    value = {**retest.catalog(), "targets": []}
+            elif self.path == "/internal/operations/rehearsals":
+                with audit_lock:
+                    value = {**rehearsals.catalog(audit), "evidence": retest.catalog()["evidence"]}
+            elif self.path == "/internal/operations/budgets":
+                value = {
+                    "targets": [
+                        {
+                            "target": "c" * 16,
+                            "origin": "https://fixture.invalid",
+                            "accounts": 2,
+                            "budget": budgets.snapshot("https://fixture.invalid"),
+                        },
+                        {
+                            "target": "d" * 16,
+                            "origin": "https://second-fixture.invalid",
+                            "accounts": 1,
+                            "budget": budgets.snapshot("https://second-fixture.invalid"),
+                        },
+                    ]
+                }
             elif self.path == "/internal/operations/status":
                 value = {
                     "requests": [],
@@ -74,8 +155,48 @@ def main():
             self.wfile.write(json.dumps(value).encode())
 
         def do_POST(self):
-            json.loads(self.rfile.read(int(self.headers.get("Content-Length", "0"))))
-            if self.path.endswith("/updates/stage"):
+            body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", "0"))))
+            if "/rehearsals/" in self.path:
+                with audit_lock:
+                    op = self.path.rsplit("/", 1)[-1]
+                    if op == "create":
+                        value = rehearsals.create(body["case"], body["source"], audit)
+                    elif op == "preview":
+                        from app.target_audit import digest
+
+                        selected = rehearsals.load(body["id"])
+                        value = {"id": body["id"], "sha256": digest(selected), "fixture": selected}
+                    elif op == "run":
+
+                        async def run_fixture():
+                            started = await rehearsals.start(body["id"], body["sha256"])
+                            await rehearsals.close()
+                            return started
+
+                        value = asyncio.run(run_fixture())
+                    elif op == "remove":
+                        value = rehearsals.remove(body["id"], body["sha256"])
+            elif "/retest/" in self.path:
+                with audit_lock:
+                    value = getattr(retest, self.path.rsplit("/", 1)[-1])(**body)
+            elif self.path.endswith("/skills/evaluate"):
+                result = readiness.run_lab(body["name"], body["version"])
+                readiness.receipts[body["name"]] = {**result, "version": body["version"]}
+                value = result
+            elif self.path.endswith("/skills/promote"):
+                value = readiness.approve(body["name"], body["version"])
+            elif self.path.endswith("/budgets/policy"):
+                value = {
+                    "state": "saved",
+                    "budget": budgets.configure(
+                        "https://fixture.invalid"
+                        if body["target"] == "c" * 16
+                        else "https://second-fixture.invalid",
+                        body["policy"],
+                        body["revision"],
+                    ),
+                }
+            elif self.path.endswith("/updates/stage"):
                 update_state.update(state="validating", candidate=None)
 
                 def validate():
@@ -178,6 +299,8 @@ def main():
     finally:
         server.shutdown()
         server.server_close()
+        budget_db.close()
+        audit.close()
         (report / "calls.json").write_text(json.dumps(calls))
         receipts = [
             json.loads(p.read_text())

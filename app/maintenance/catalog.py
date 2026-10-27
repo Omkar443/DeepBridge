@@ -30,6 +30,7 @@ AREAS = {
             "test_operations.py",
             "test_safe_updates.py",
             "test_recovery_workbench.py",
+            "test_skill_readiness.py",
         ),
     ),
     5: (
@@ -42,7 +43,12 @@ AREAS = {
         "browser-runtime",
         "Browser and dependencies",
         "06-browser-runtime.md",
-        ("test_launcher.py", "test_recovery.py", "test_browser_pipeline.py"),
+        (
+            "test_launcher.py",
+            "test_recovery.py",
+            "test_browser_pipeline.py",
+            "test_offline_rehearsal.py",
+        ),
     ),
     7: (
         "wsl-transport",
@@ -87,6 +93,8 @@ AREAS = {
             "test_web_audit_api.py",
             "test_web_audit_rendering.py",
             "test_extraction_integrity.py",
+            "test_shared_budgets.py",
+            "test_retest_workbench.py",
         ),
     ),
     10: (
@@ -112,6 +120,7 @@ AREAS = {
         "12-skills-import.md",
         (
             "test_skill_library.py",
+            "test_skill_readiness.py",
             "test_security_skill_imports.py",
             "test_firefox_session.py",
             "test_firefox_profiles.py",

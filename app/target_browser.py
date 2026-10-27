@@ -14,6 +14,8 @@ from playwright.async_api import BrowserContext, Page, Playwright
 from playwright.async_api import Error as BrowserError
 
 from app.errors import GatewayError
+from app.shared_budget_transport import SharedBudgetTransport
+from app.shared_budgets import SharedBudgets
 from app.target_application import TargetApplication, application_url
 from app.target_approval import review_action, review_login
 from app.target_audit import AuditStore, digest, fail
@@ -103,10 +105,18 @@ class TargetSession:
     account_label: str = "default"
     role_label: str = ""
     account_confirmation_required: bool = False
+    budget_leases: dict = field(default_factory=dict, repr=False)
+    budget_error: GatewayError | None = field(default=None, repr=False)
+    budget_dispatches: int = 0
 
 
 class TargetBrowserManager(
-    TargetLogin, TargetLifecycle, TargetResearch, TargetApplication, TargetCleanup
+    TargetLogin,
+    TargetLifecycle,
+    TargetResearch,
+    TargetApplication,
+    TargetCleanup,
+    SharedBudgetTransport,
 ):
     local_auth_headers = LOCAL_AUTH_HEADERS
 
@@ -128,6 +138,7 @@ class TargetBrowserManager(
         self.login_reviewer = login_reviewer
         self.login_timeout = 1200
         self.audit = AuditStore(profile_root.parent / (profile_root.name + "-audit"))
+        self.budgets = SharedBudgets(self.audit.db)
         self.tasks: set[asyncio.Task] = set()
         self.queue_timeout = 10
         self.action_timeout = 45
@@ -333,7 +344,22 @@ class TargetBrowserManager(
                     session.research_auth_headers.update(values)
                 else:
                     session.origin_auth_headers.setdefault(origin, {}).update(values)
+            ceiling = (
+                0
+                if request.method in {"HEAD", "OPTIONS"}
+                else (expected.get("capture_bytes") if explicit else None)
+            )
+            token = self.budgets.reserve(session.origin, ceiling)
+            if token is not None:
+                session.budget_leases[request] = token
+                session.budget_dispatches += 1
             await route.continue_()
+        except GatewayError as exc:
+            if exc.kind == "target_budget_exceeded":
+                session.budget_error = exc
+                session.dispatch_started = session.budget_dispatches > 0
+            self._network(session, request, blocked=True, reason=exc.kind)
+            await route.abort()
         except Exception:
             self._network(session, request, blocked=True, reason="transport_or_scope_failure")
             await route.abort()
@@ -356,9 +382,10 @@ class TargetBrowserManager(
                 sum(other.origin == session.origin for other in self.sessions.values()) > 1
             )
 
-    @staticmethod
-    def _public_session(session_id: str, session: TargetSession) -> dict:
+    def _public_session(self, session_id: str, session: TargetSession) -> dict:
+        budget = self.budgets.snapshot(session.origin)
         return {
+            **({"shared_budget": budget} if budget["policy"]["enabled"] else {}),
             "session_id": session_id,
             "origin": session.origin,
             "account_label": session.account_label,
@@ -517,6 +544,9 @@ class TargetBrowserManager(
                 action_id,
             )
             result["action_id"] = action_id
+            budget = self.budgets.snapshot(self.session(session_id).origin)
+            if budget["policy"]["enabled"]:
+                result["shared_budget"] = budget
             result["browser_recovery"] = self._public_session(session_id, self.session(session_id))[
                 "browser_recovery"
             ]
@@ -574,6 +604,7 @@ class TargetBrowserManager(
         session = self.session(session_id)
         async with self._action_lock(session):
             session.active_action_id = action_id
+            session.budget_error, session.budget_dispatches = None, 0
             if operation == "approval":
                 proposal = session.proposals.get(approval_id)
                 return {
@@ -594,6 +625,7 @@ class TargetBrowserManager(
             verb = method.upper() if operation == "request" else "GET"
             if not 65536 <= capture_bytes <= MAX_CAPTURE_ALLOWED:
                 fail("Capture limit must be between 64 KiB and 16 MiB.")
+            capture_bytes = self.budgets.capture_limit(session.origin, capture_bytes)
             self._validate(session, operation, path, verb, body)
             self.audit.capacity()  # Reject before network I/O if evidence cannot be retained.
             if identity not in {"authenticated", "anonymous"}:
@@ -886,7 +918,9 @@ class TargetBrowserManager(
                     capture_bytes,
                 )
                 if identity == "authenticated"
-                else await bounded_fetch(
+                else await self._budgeted_fetch(
+                    session,
+                    bounded_fetch,
                     session.context,
                     url,
                     method,

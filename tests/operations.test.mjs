@@ -4,6 +4,7 @@ import {sessionActivity,nativeActivity,allJobs} from '../harness/operations/acti
 import {turnTrace} from '../harness/operations/trace.mjs';
 import {gatewayStream} from '../harness/project-memory/transport.mjs';
 import {lastConfirmedAction} from '../harness/operations/archive.mjs';
+import {promoteSkill,skillVersion} from '../harness/operations/skills.mjs';
 import {hash} from '../harness/operations/trace.mjs';
 import {DatabaseSync} from 'node:sqlite';
 import {mkdtempSync,mkdirSync,writeFileSync,rmSync} from 'node:fs';
@@ -50,4 +51,18 @@ test('persisted recovery receipt matches its original native turn without return
     assert(!JSON.stringify(value).includes('PRIVATE'));
     writeFileSync(path,'corrupt database');assert.equal(lastConfirmedAction(root,header).state,'archive_unavailable');
   } finally {rmSync(root,{recursive:true,force:true});}
+});
+test('promotion publishes exact validated bytes and preserves locally edited installed skills',()=>{
+  const root=mkdtempSync(join(tmpdir(),'skill-promotion-'));
+  try{
+    const config={bundledSkillRoot:join(root,'source'),managedSkillRoot:join(root,'managed/skills'),stateRoot:join(root,'state')};
+    const source=join(config.bundledSkillRoot,'owned-check');mkdirSync(source,{recursive:true});mkdirSync(config.stateRoot);
+    const content='---\nname: owned-check\ndescription: synthetic\n---\noriginal';writeFileSync(join(source,'SKILL.md'),content);
+    const first=skillVersion(source);assert.equal(promoteSkill(config,'owned-check',first).state,'promoted');
+    const installed=join(config.managedSkillRoot,'owned-check');assert.equal(skillVersion(installed),first);
+    writeFileSync(join(installed,'SKILL.md'),content+' local edit');writeFileSync(join(source,'SKILL.md'),content+' source update');
+    assert.throws(()=>promoteSkill(config,'owned-check',skillVersion(source)),/local edits/);
+    assert.throws(()=>promoteSkill(config,'owned-check',first),/changed/);
+    assert.throws(()=>promoteSkill(config,'../escape',first),/Invalid/);
+  }finally{rmSync(root,{recursive:true,force:true});}
 });

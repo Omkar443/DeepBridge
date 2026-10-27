@@ -1,0 +1,3 @@
+interface:
+  display_name: "SCIM Provisioning Security"
+  short_description: "Check provisioning, identity mapping and offboarding"

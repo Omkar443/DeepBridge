@@ -32,3 +32,9 @@ stops, upstream source hash differs, or Firefox's saved session format changes.
 
 Success: exact retained-source integrity, useful domain-specific activation,
 safe native hot sync, preserved authored guides and private session handling.
+
+Settings → Skills & labs uses `app/skill_readiness.py`, `harness/skill-labs.json`
+and `harness/operations/skills.mjs`. Only pinned bundled labs may execute.
+The seven candidates are excluded from startup/sync until a version-bound passing
+evaluation permits explicit promotion. Preserve user edits and effective session
+precedence; dependency/bundle changes invalidate prior approval.

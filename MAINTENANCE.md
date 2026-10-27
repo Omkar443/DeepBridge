@@ -91,8 +91,9 @@ needed. Never upload `.env`, `.data`, profiles or captured traffic for diagnosis
 
 ## Extending maintenance
 
-The [Operations panel](OPERATIONS.md) provides live activity, staged code updates
-and receipt-based recovery. Updates wait for both native and gateway idleness;
+The [native Settings sections](OPERATIONS.md) provide live activity, staged updates,
+receipt-based recovery, skill labs, shared budgets, retest reports and offline
+rehearsal. Updates wait for both native and gateway idleness, including local labs;
 unknown ownership/activity is never treated as permission to restart.
 
 Ownership/test registration is in `app/maintenance/catalog.py`; diagnosis is in

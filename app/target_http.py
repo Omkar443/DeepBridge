@@ -24,6 +24,7 @@ class CapturedResponse:
     elapsed_ms: float = 0
     body_unavailable: bool = False
     headers_complete: bool = True
+    downloaded_bytes: int | None = None
 
 
 async def sync_cookies(context, url, headers):
@@ -91,7 +92,9 @@ async def bounded_fetch(
         async with httpx.AsyncClient(trust_env=False, follow_redirects=False, timeout=20) as client:
             async with client.stream(method, url, content=body, headers=safe_headers) as response:
                 data = bytearray()
+                downloaded = 0
                 async for chunk in response.aiter_bytes(chunk_size=8192):
+                    downloaded += len(chunk)
                     data.extend(chunk[: capture_bytes + 1 - len(data)])
                     if len(data) > capture_bytes:
                         break
@@ -106,4 +109,5 @@ async def bounded_fetch(
                     failed,
                     response.encoding or "utf-8",
                     (perf_counter() - started) * 1000,
+                    downloaded_bytes=downloaded,
                 )

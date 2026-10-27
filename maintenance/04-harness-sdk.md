@@ -26,9 +26,14 @@ or a failure directly after npm updated Harness.
 Success: exact validated version/layout, all owned plugins load, original tools
 and project history remain available. Diagnosis never upgrades dependencies.
 
-The sidebar Operations panel owns activity traces, staged updates and recovery
+Native Settings → DeepBridge owns activity traces, staged updates and recovery
 receipt inspection. See [OPERATIONS.md](../OPERATIONS.md). Its managed parent
 checks jobs for **each** live agent as well as unowned jobs before updating.
 Area 4 registers its regression tests. Use the disposable native browser check
 for client/server registration and staging/cancellation; never use a user chat
 as an update failure fixture.
+
+Skill readiness, shared budgets, retest reports, offline rehearsal and chat
+cleanup have separate native settings sections. Rebuild generated clients with
+`scripts/build_operations_ui.mjs` and `build_chat_cleanup_ui.mjs` after presentation
+changes. The installed-SDK browser check covers navigation and controls for all sections.

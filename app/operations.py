@@ -167,7 +167,13 @@ class Activity:
             rows.append(row)
         scheduler = getattr(app.state, "scheduler", None)
         manager = getattr(app.state, "manager", None)
+        background = []
+        for name in ("skill_readiness", "rehearsals"):
+            service = getattr(app.state, name, None)
+            if service is not None and callable(getattr(service, "jobs", None)):
+                background.extend(service.jobs())
         return {
+            "background_jobs": background,
             "requests": rows,
             "workers": workers,
             "storage_error": self.storage_error,

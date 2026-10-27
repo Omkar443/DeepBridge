@@ -1,5 +1,32 @@
 # Validation status — 2026-10-27
 
+## Native Settings and remaining operations features
+
+Activity, updates, recovery and chat cleanup now live inside native Settings,
+alongside skill readiness/evaluation, shared target budgets, retest/reporting and
+offline failure rehearsal. Seven bundled web candidates include pinned local
+positive/negative labs and require version-bound evaluation before promotion.
+
+The full local Python suite passed **794 tests**, with two remote tests deselected,
+in 704 seconds. After final input-equivalence and target-draft corrections, the
+affected budget/retest/rehearsal suite passed **26 tests**. All **78 JavaScript
+tests** passed. Repository Ruff lint and formatting checks passed.
+
+The actual installed SDK browser fixture verified native Settings navigation,
+skill evaluation/promotion, shared policy saving, reviewed redacted report download,
+local fixture controls, update staging/cancellation, receipt inspection and chat
+cleanup with zero page errors or model requests. This fixture uses synthetic
+gateway services. Separate real Chromium tests passed all four offline HAR cases,
+including unmatched HTTP and WebSocket blocking and zero hits to a loopback server.
+Evidence tests cover identity proof, incomplete observations, integrity tampering,
+stale contexts, review conflicts and expired export previews. Budget tests cover
+concurrent callers, account isolation, restart charging and reservation overruns.
+
+These checks certify the exercised local workflows. Sanitized rehearsals are
+structural failure-class reproductions and do not establish that a live incident
+is fixed. Fresh operating-system installation and provider availability on another
+computer remain outside these tests. See [OPERATIONS.md](OPERATIONS.md).
+
 ## Clean repository and complete installation source
 
 The publishing checkout contains DeepBridge plus all owned Harness plugins,

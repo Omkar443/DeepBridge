@@ -1,0 +1,3 @@
+interface:
+  display_name: "Browser XS-Leaks"
+  short_description: "Validate browser state inference with controlled tests"

@@ -1,7 +1,9 @@
 # Harness operations
 
-Open **Operations** in the native Harness sidebar footer. The panel has three
-views and polls only while open. It uses the normal native session cookie and
+Open native **Settings → DeepBridge** in Harness for Activity, Updates and
+Recovery. Skills & labs, Target budgets, Retest & reports, Offline rehearsal
+and Chat cleanup have their own settings sections. Controls inherit the native
+theme and poll only while mounted. They use the normal native session cookie and
 same-origin checks; its gateway routes require the configured local API key.
 
 ## Live activity
@@ -76,9 +78,89 @@ Nothing in the workbench automatically resends an interrupted submission.
 
 ## Verification and maintenance
 
-Use registered maintenance areas 4, 7, 8 and 11 for these changes. Run
+Use registered maintenance areas 4, 6, 7, 8, 9, 11 and 12 for these changes. Run
 `node --test tests/*.test.mjs` with the validated WSL Node runtime. The disposable
 `scripts/check_chat_cleanup_ui.py` check loads the installed native SDK and checks
-all three Operations views plus chat cleanup, using synthetic local services and
-no model requests. The update unit tests exercise busy admission, health failure,
+all settings sections, including skill evaluation/promotion, shared policy,
+reviewed report download and local fixture controls. It uses synthetic services
+and no model requests. Real Chromium tests independently replay all four HAR
+scenarios and verify unmatched traffic never reaches a loopback server.
+The update unit tests exercise busy admission, health failure,
 rollback, interrupted activation and source-integrity refusal.
+
+## Skills and local evaluations
+
+**Skills & labs** distinguishes bundled, personal Windows/WSL and project entries.
+Select workspace discovery or a loaded session to inspect actual availability.
+Same-named skills can take precedence; the panel shows the effective version.
+Legacy versions fingerprint the definition; evaluated versions cover the entire
+bundle. Dependency presence and runtime versions are displayed.
+
+The seven added web skills ship as candidates, bringing the bundled total to 122.
+Startup and `--skills-sync` exclude them from automatic copying and preserve
+existing promotions. **Evaluate** runs only the registered bundled lab with its
+pinned script hash and local positive/negative controls. Discovery never executes
+personal scripts. **Promote** requires passing controls for the exact bundle and
+current dependencies, verifies the copy and preserves local/unowned edits.
+The native filesystem provider discovers promoted bundles. Labs validate local
+controls, not arbitrary target or model behavior. Receipts remain private under
+`.data/operations/skill-evaluations/`. Activity and the update idle gate include labs.
+
+## Shared target budgets
+
+Declare a target, then enable limits under **Target budgets**. Managed target-tool
+callers across accounts, agents and background jobs share a per-origin ledger:
+request count, one-second rate, concurrency, response-body bytes and optional
+estimated spending. Allowances appear in Settings, target status and action
+receipts. Limits default off. Saving requires the current policy revision and no
+active transfers; usage is retained. Requests/cost estimates are charged before
+dispatch and byte reservations settle on completion. Restarts conservatively
+charge interrupted transfers. In-flight browser transfers may exceed reservations;
+measured excess stays charged and blocks subsequent dispatch. Manual login and
+independent shell/network programs are outside this managed-tool ledger.
+Spending uses your configured estimate per request, not a provider invoice.
+
+## Retest and reviewed reports
+
+**Retest & reports** compares captured observations without sending requests.
+It checks immutable evidence hashes, snapshots, scope, exact method/path,
+completeness and current context. Retests require the same proven actor; identity
+comparisons require distinct actors and cannot establish a fix. Authenticated
+observations need complete account GET proof in the same snapshot and within
+five minutes, using a JSON pointer to a stable subject. Labels alone do not prove identity.
+
+Select **fixed**, **still reproducible**, **blocked** or **incomparable**, enter a
+review note and confirm verified conditions. Changed responses never automatically
+establish a fix. Incomplete, lossy or 5xx evidence cannot support fixed/reproducible
+verdicts. Snapshot changes mark historical reviews stale and block current export.
+Lists show the latest 100 observations and 50 reviews. **Capture checkpoint** creates
+a new context and invalidates coverage, carrying source hashes/check mappings
+forward; refresh source hashes through the audit snapshot tools after code changes.
+
+Select current reviews, supply extra redaction terms and **Prepare redacted bundle**.
+The full preview contains metadata, hashes and scrubbed notes, excluding raw traffic,
+origins, paths, account subjects and request bodies. Inspect and confirm the preview
+before downloading JSON. Export rechecks evidence, revisions and snapshots and
+expires after 15 minutes. Reviews/previews stay in the private audit database.
+This supplements existing finding-verification gates; it does not invent findings.
+
+## Offline failure rehearsal
+
+**Offline rehearsal** accepts captured responses, failed/uncertain target-action
+receipts or labelled built-in examples. Choose malformed response, disconnect,
+delayed reply or browser race. Create and inspect the sanitized fixture before
+running. Captured JSON becomes a bounded type skeleton: keys, strings, numbers,
+URLs and credentials are removed; non-JSON becomes a placeholder. Failure behavior
+is injected locally. Source locators/hashes preserve provenance. This is a structural
+reproduction, not a byte-for-byte recording or certification of a live fix.
+
+Fresh nonpersistent Chromium uses no signed-in profile. Only owned static HTML
+and sanitized responses are served through
+`route_from_har(not_found='abort', update=False)`. The context stays offline,
+service workers are blocked, WebSockets are closed and unmatched requests cannot
+fall back to the network. See [Playwright's HAR API](https://playwright.dev/python/docs/api/class-browsercontext#browser-context-route-from-har).
+Receipts record observed behavior, attempt count, isolation checks, browser version
+and trace ID. Runs are bounded to 30 seconds, visible in Activity and included in
+the update idle gate. Restarted runs become interrupted without automatic replay.
+Hash-bound fixtures remain private under `.data/operations/rehearsals/`, limited
+to 100 and a 32 MiB budget. **Remove local fixture** preserves original evidence.

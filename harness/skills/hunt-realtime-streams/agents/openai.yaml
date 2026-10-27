@@ -1,0 +1,3 @@
+interface:
+  display_name: "Realtime Stream Authorization"
+  short_description: "Check SSE, replay cursors and subscription revocation"

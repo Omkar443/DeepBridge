@@ -1,0 +1,142 @@
+import json
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from types import SimpleNamespace
+
+import httpx
+import pytest
+
+from app.config import Settings
+from app.errors import GatewayError
+from app.main import create_app
+from app.offline_rehearsal import CASES, OfflineRehearsals
+from app.target_audit import AuditStore, digest
+from tests.fakes import fake_lifespan
+
+
+def test_capture_sanitization_preserves_only_structure_and_receipt_provenance(tmp_path):
+    audit = AuditStore(tmp_path / "audit")
+    service = OfflineRehearsals(tmp_path / "rehearsals")
+    try:
+        identity = audit.capture(
+            "a" * 16,
+            {
+                "response": {
+                    "status": 403,
+                    "body": '{"token":"PRIVATE_TOKEN","email":"private@example.com","url":"https://private.invalid","id":12345}',
+                }
+            },
+        )
+        fixture = service.create(
+            "malformed_response", {"kind": "evidence", "target": "a" * 16, "id": identity}, audit
+        )
+        serialized = json.dumps(fixture)
+        assert all(
+            term not in serialized
+            for term in ("PRIVATE_TOKEN", "private@example", "private.invalid", "12345", '"token"')
+        )
+        assert (
+            fixture["fixture"]["source"]["sha256"] == audit.evidence("a" * 16, identity)["sha256"]
+        )
+        assert fixture["fixture"]["status"] == 403
+        action = "b" * 32
+        audit.begin_action("a" * 16, action, "c" * 64)
+        audit.finish_action("a" * 16, action, "uncertain", {"secret": "KEEP_PRIVATE"})
+        captured = service.create(
+            "disconnect", {"kind": "action", "target": "a" * 16, "id": action}, audit
+        )
+        assert "KEEP_PRIVATE" not in json.dumps(captured)
+    finally:
+        audit.close()
+
+
+def test_fixture_integrity_and_interrupted_receipts_never_auto_replay(tmp_path):
+    service = OfflineRehearsals(tmp_path / "rehearsals")
+    fixture = service.create("disconnect", {"kind": "example"})
+    service.receipts[fixture["id"]] = {"state": "running", "trace_id": "a" * 32}
+    service.save()
+    resumed = OfflineRehearsals(service.directory)
+    assert resumed.receipts[fixture["id"]]["state"] == "interrupted" and not resumed.running
+    path = service.directory / fixture["id"] / "record.har"
+    path.write_text(path.read_text().replace("Offline rehearsal", "Changed page"))
+    with pytest.raises(GatewayError, match="integrity"):
+        service.load(fixture["id"])
+
+
+@pytest.mark.browser
+@pytest.mark.parametrize("case", CASES)
+async def test_real_har_replay_blocks_unmatched_http_and_websockets(tmp_path, case):
+    hits = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *_args):
+            pass
+
+        def do_GET(self):
+            hits.append(self.path)
+            self.send_response(200)
+            self.end_headers()
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    service = OfflineRehearsals(tmp_path / "rehearsals")
+    fixture = service.create(case, {"kind": "example"})
+    try:
+        result = await service.replay(
+            fixture["id"], unmatched_url=f"http://127.0.0.1:{server.server_port}/must-not-arrive"
+        )
+        assert result["state"] == "passed", result
+        assert result["unmatched_http_blocked"] and result["websocket_blocked"]
+        assert not hits
+        assert result["response_attempts"] == (0 if case == "browser_race" else 1)
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+
+@pytest.mark.browser
+async def test_run_is_hash_bound_visible_and_durable(tmp_path):
+    service = OfflineRehearsals(tmp_path / "rehearsals")
+    fixture = service.create("malformed_response", {"kind": "example"})
+    with pytest.raises(GatewayError, match="changed"):
+        await service.start(fixture["id"], "0" * 64)
+    receipt = await service.start(fixture["id"], fixture["sha256"])
+    assert service.running and service.jobs()[0]["trace_id"] == receipt["trace_id"]
+    with pytest.raises(GatewayError, match="running"):
+        service.remove(fixture["id"], fixture["sha256"])
+    await service.close()
+    assert not service.running and service.receipts[fixture["id"]]["state"] == "passed"
+    assert OfflineRehearsals(service.directory).receipts[fixture["id"]]["state"] == "passed"
+    assert service.remove(fixture["id"], fixture["sha256"])["state"] == "removed"
+
+
+async def test_api_auth_and_fixed_source_schema(tmp_path):
+    settings = Settings(_env_file=None, local_api_key="synthetic")
+    app = create_app(settings, fake_lifespan(settings))
+    async with app.router.lifespan_context(app):
+        app.state.rehearsals = OfflineRehearsals(tmp_path / "rehearsals")
+        app.state.target_browser = SimpleNamespace(audit=None)
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app), base_url="http://test"
+        ) as client:
+            assert (await client.get("/internal/operations/rehearsals")).status_code == 401
+            client.headers["Authorization"] = "Bearer synthetic"
+            created = await client.post(
+                "/internal/operations/rehearsals/create",
+                json={"case": "disconnect", "source": {"kind": "example"}},
+            )
+            assert (
+                created.status_code == 200
+                and created.json()["fixture"]["source"]["kind"] == "example"
+            )
+            bad = await client.post(
+                "/internal/operations/rehearsals/create",
+                json={
+                    "case": "disconnect",
+                    "source": {"kind": "example", "har": "/private/input.har"},
+                },
+            )
+            assert bad.status_code == 400
+            assert digest(created.json()["fixture"]) == created.json()["sha256"]
