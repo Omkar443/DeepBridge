@@ -3,7 +3,36 @@ export function createSettingsUI(React, Native = {}) {
   const h=React.createElement;
   if(typeof document!=='undefined'&&!document.querySelector('style[data-deepbridge-settings]')){
     const style=document.createElement('style');style.dataset.deepbridgeSettings='1';
+    // The pinned shell has no icon slot and uses a gear for every custom row.
+    // Tag only our labelled nav buttons; a CSS mask preserves native React DOM,
+    // sizing, currentColor and accessible names without patching SDK sources.
+    const navIcons={
+      'DeepBridge':['connection','M4 7v10m16-10v10M4 12h16M8 8l4 4-4 4m8-8-4 4 4 4'],
+      'Skills & labs':['book','M12 6c-3-2-6-2-9-1v14c3-1 6-1 9 1 3-2 6-2 9-1V5c-3-1-6-1-9 1Zm0 0v14'],
+      'Target budgets':['wallet','M20 8V5H6a3 3 0 0 0 0 6h15v9H6a3 3 0 0 1-3-3V8m18 4h-6v5h6m-4-2.5h.01'],
+      'Retest & reports':['report-check','M8 3H5v18h14V3h-3M8 2h8v4H8V2Zm0 11 3 3 5-5'],
+      'Offline rehearsal':['playback','M4 8a9 9 0 1 1-1 7M4 3v5h5m1 0 6 4-6 4V8Z'],
+      'Chat cleanup':['trash','M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7'],
+    };
+    const navRules=Object.values(navIcons).map(([name,path])=>{
+      const svg='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="'+path+'"/></svg>';
+      const url='url("data:image/svg+xml,'+encodeURIComponent(svg)+'")';
+      return '[role="dialog"] nav button[data-deepbridge-nav-icon="'+name+'"]::before{-webkit-mask-image:'+url+';mask-image:'+url+'}';
+    }).join('\n');
+    const tagIcons=()=>{
+      for(const button of document.querySelectorAll('[role="dialog"] nav button')){
+        const entry=navIcons[button.querySelector(':scope > span')?.textContent?.trim()];
+        if(entry)button.setAttribute('data-deepbridge-nav-icon',entry[0]);
+        else button.removeAttribute('data-deepbridge-nav-icon');
+      }
+    };
+    const navObserver=new MutationObserver(tagIcons);
+    navObserver.observe(document.body||document.documentElement,{childList:true,subtree:true});
+    tagIcons();
     style.textContent=`
+[role="dialog"] nav button[data-deepbridge-nav-icon]>svg{display:none}
+[role="dialog"] nav button[data-deepbridge-nav-icon]::before{content:"";display:block;width:16px;height:16px;flex:none;background:currentColor;-webkit-mask-repeat:no-repeat;mask-repeat:no-repeat;-webkit-mask-position:center;mask-position:center;-webkit-mask-size:contain;mask-size:contain}
+${navRules}
 .db-settings{font:inherit;color:var(--dsw-alias-label-primary);min-width:0;padding:4px 0 12px}
 .db-settings h2{font-size:18px;line-height:26px;font-weight:500;margin:0 0 6px}.db-settings h3{font-size:14px;font-weight:500;margin:20px 0 10px}
 .db-settings p{margin:6px 0 12px;line-height:1.5}.db-settings small,.db-muted{color:var(--dsw-alias-label-secondary);font-size:12px}

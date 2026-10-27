@@ -87,6 +87,25 @@ async def verify(url, work):
                 encoding="utf-8",
             )
             await page.get_by_role("button", name="Settings", exact=True).click(timeout=20000)
+            icon_names = {
+                "DeepBridge": "connection",
+                "Skills & labs": "book",
+                "Target budgets": "wallet",
+                "Retest & reports": "report-check",
+                "Offline rehearsal": "playback",
+                "Chat cleanup": "trash",
+            }
+            for label, icon_name in icon_names.items():
+                nav = page.get_by_role("button", name=label, exact=True)
+                assert await nav.get_attribute("data-deepbridge-nav-icon") == icon_name
+                assert await nav.evaluate("el=>getComputedStyle(el,'::before').maskImage!=='none'")
+            assert (
+                await page.get_by_role("button", name="General", exact=True).get_attribute(
+                    "data-deepbridge-nav-icon"
+                )
+                is None
+            )
+            await page.screenshot(path=str(ROOT / ".tmp/settings-icons-preview.png"))
             await page.get_by_role("button", name="Chat cleanup", exact=True).click(timeout=20000)
             await page.get_by_text("Synthetic stored-session unavailable", exact=True).wait_for()
             assert not await page.get_by_text("No archived chats to clean.", exact=True).count()
@@ -246,6 +265,7 @@ async def verify(url, work):
                 "staging_and_cancel_ui": True,
                 "uncertain_receipt_inspection": True,
                 "settings_integration": True,
+                "distinct_native_settings_icons": True,
                 "skill_evaluation_and_promotion": True,
                 "shared_budget_settings": True,
                 "reviewed_retest_export": True,
