@@ -23,7 +23,7 @@ export function installOperationsUI(ctx,React,ui,extraSections=[]) {
         catch(e){if(alive)setRecoveryError(e.message+' Recovery receipts are unavailable or stale.');}finally{if(alive)timer=setTimeout(poll,4000);}}
       poll();return()=>{alive=false;clearTimeout(timer);};
     },[tab]);
-    async function action(body){setBusy(true);setNotice('');setError('');try{const value=await request(body);setNotice(value.state||'Done');return value;}
+    async function action(body){setBusy(true);setNotice('');setError('');try{const value=await request(body);setNotice(value.state?.replaceAll('_',' ')||'Done');return value;}
       catch(e){setError(e.message);}finally{setBusy(false);}}
     async function inspect(item){setConfirmed(false);const value=await action({op:'recover',action:{operation:'inspect',target:item.target,action_id:item.action_id}});if(value)setInspected(value);}
     function activity(){return h(React.Fragment,null,
@@ -38,15 +38,15 @@ export function installOperationsUI(ctx,React,ui,extraSections=[]) {
       !data.native.jobs.length&&!(data.gateway.background_jobs||[]).length&&ui.empty('No background jobs.'),
       h('h3',null,'Browser workers'),...(data.gateway.workers||[]).map(w=>ui.row(w.id,h('p',null,w.state+' · '+(w.wait_reason||w.submission).replaceAll('_',' ')),null,w.id)),
       ui.details('Recent request traces',(data.gateway.requests||[]).slice(-20).reverse()));}
-    function updates(){return h(React.Fragment,null,
+    function updates(){return h(React.Fragment,null,ui.surface('Installed versions','Compare the running services with the reviewed files on disk.',
       ui.row('Running version',h('code',{title:data.update.running},ui.short(data.update.running)),ui.badge(data.update.state)),
       ui.row('Files on disk',h('code',{title:data.update.disk},ui.short(data.update.disk)),data.update.update_available?ui.badge('Update available'):null),
-      ui.row('Native plugins',h('code',{title:data.native.version},ui.short(data.native.version))),
+      ui.row('Native plugins',h('code',{title:data.native.version},ui.short(data.native.version)))),
       data.update.pending&&ui.status('Activation queued. Waiting for agents, jobs and requests to finish.'),
       data.update.result&&ui.status('Last activation: '+data.update.result.state.replaceAll('_',' ')),
       h('p',{className:'db-muted'},'Validate a source snapshot, then reconnect only when all managed work is idle.'),
-      ui.actions(ui.button('Stage and validate',()=>action({op:'stage'}),busy||['validating','unavailable','baseline_unavailable'].includes(data.update.state)||data.update.pending),
-        ui.button('Activate when idle',()=>action({op:'queue_update',candidate:data.update.candidate}),busy||data.update.state!=='validated'||data.update.pending),
+      ui.actions(ui.button('Stage and validate',()=>action({op:'stage'}),busy||['validating','unavailable','baseline_unavailable'].includes(data.update.state)||data.update.pending,{tone:data.update.state==='validated'?'secondary':'primary'}),
+        ui.button('Activate when idle',()=>action({op:'queue_update',candidate:data.update.candidate}),busy||data.update.state!=='validated'||data.update.pending,{tone:'primary'}),
         data.update.pending&&ui.button('Cancel pending update',()=>action({op:'cancel_update'}),busy)),
       ui.details('Version details',{running:data.update.running,disk:data.update.disk,native:data.native.version,result:data.update.result}));}
     function recover(){if(!recovery)return ui.empty(recoveryError?'Recovery receipts are unavailable. Retrying…':'Loading receipts…');return h(React.Fragment,null,
@@ -56,14 +56,16 @@ export function installOperationsUI(ctx,React,ui,extraSections=[]) {
         const chat=recovery.chats.find(s=>s.session_key===item.session_key);
         return ui.row('Chat '+ui.short(chat?.id||item.session_key),h('div',null,
           h('p',null,item.pending_submission?'Uncertain submission · inspect the existing chat':item.confirmed_turns+' confirmed turns'),
+          chat?.archived&&h('p',{className:'db-muted'},'Archived chat. Saved receipts remain available for inspection.'),
+          chat?.origin==='subagent'&&h('p',{className:'db-muted'},'Owned subagent context. Inspect it through the parent chat.'),
           chat?.last_action?.receipt&&ui.details('Last confirmed tool receipt',chat.last_action)),
-          chat&&ui.button('Inspect chat',()=>{ctx.sessions.open(chat.id);close();}),item.session_key);
+          chat&&!chat.archived&&chat.origin!=='subagent'&&ui.button('Inspect chat',()=>{ctx.uiWorkspace.openSession(chat.id);close();}),item.session_key);
       }),
       h('h3',null,'Action receipts'),...recovery.actions.map(item=>ui.row(ui.short(item.action_id),h('p',null,item.state+' · '+item.next_step.replaceAll('_',' ')),ui.button('Inspect receipt',()=>inspect(item),busy),item.target+item.action_id)),
       !recovery.actions.length&&ui.empty('No captured target actions.'),
-      inspected&&h('div',null,h('h3',null,'Inspected action receipt'),ui.details('Receipt metadata',inspected),
+      inspected&&ui.surface('Inspected action receipt','Review the receipt before taking another action.',ui.details('Receipt metadata',inspected),
         inspected.can_recheck&&h('div',null,ui.field('Send one scoped GET recheck for this receipt',h('input',{type:'checkbox',checked:confirmed,onChange:e=>setConfirmed(e.target.checked)})),
-          ui.button('Recheck confirmed GET',()=>{setConfirmed(false);action({op:'recover',action:{operation:'recheck',target:inspected.target,action_id:inspected.action_id,fingerprint:inspected.fingerprint}});},busy||!confirmed))),
+          ui.button('Recheck confirmed GET',()=>{setConfirmed(false);action({op:'recover',action:{operation:'recheck',target:inspected.target,action_id:inspected.action_id,fingerprint:inspected.fingerprint}});},busy||!confirmed,{tone:'primary'}))),
       h('h3',null,'Target login sessions'),...recovery.targets.map(item=>ui.row(ui.short(item.id),h('p',null,item.login_state),
         item.login_state==='pending'&&ui.button('I completed target login',()=>{
           if(window.confirm('Have you finished normal login in this target browser?'))action({op:'recover',action:{operation:'complete_login',target:item.id,login_id:item.login_id}});

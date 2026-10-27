@@ -1,6 +1,6 @@
-# Install and reinstall DeepBridge 0.7.1
+# Install and reinstall DeepBridge Harness 0.7.1
 
-DeepBridge runs the browser/gateway on Windows and Harness inside WSL2. This
+DeepBridge Harness runs the browser/gateway on Windows and Harness inside WSL2. This
 repository contains both programs' owned source and customizations, bundled
 skills/references, generated plugin clients, tests, templates and dependency
 constraints. It excludes your login, private projects and audit evidence. On
@@ -52,7 +52,7 @@ inside WSL before running those nvm commands. Do not use Windows Node through
 
 Allow at least 2 GiB free for setup, plus room for projects/evidence. Serving
 requires at least 256 MiB free on gateway/profile drives. Internet access is
-needed for dependency installation and normal DeepSeek access.
+needed for dependency installation and normal provider access.
 Keep free space on the Windows drive hosting the WSL virtual disk as well as
 the source/profile drive; free space reported inside Linux does not establish
 that its Windows host drive can accept more writes.

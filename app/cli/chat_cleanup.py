@@ -213,10 +213,23 @@ def session_lease(path):
         yield
 
 
-def execute(directory, session_root, archive_root, gateway, *, lease=session_lease, metadata=None):
-    """Called by the launcher only after native graceful shutdown, before restart."""
+def execute(
+    directory,
+    session_root,
+    archive_root,
+    gateway,
+    *,
+    lease=session_lease,
+    metadata=None,
+    request_name="request.json",
+):
+    """Retire previewed data after the owning native sessions release their leases."""
     directory, session_root, archive_root = map(Path, (directory, session_root, archive_root))
-    request_path = directory / "request.json"
+    if request_name != "request.json" and not re.fullmatch(
+        r"live-[a-f0-9]{32}\.json", request_name
+    ):
+        raise ValueError("Invalid native cleanup request name")
+    request_path = directory / request_name
     if not request_path.exists():
         return None
     request = json.loads(request_path.read_text(encoding="utf-8"))
@@ -234,6 +247,8 @@ def execute(directory, session_root, archive_root, gateway, *, lease=session_lea
         "project_files_preserved": True,
         "kept_files": [],
         "compaction_pending": False,
+        "mode": "delete",
+        "reconnect": request_name == "request.json",
     }
     try:
         if request.get("version") != 1 or request.get("mode") != "delete":

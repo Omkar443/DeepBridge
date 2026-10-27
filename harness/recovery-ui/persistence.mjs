@@ -2,7 +2,7 @@
 // Original log bytes stay unchanged; all other SDK validation remains fail-closed.
 import JsonlPersistence from '@deepseek-ai/dsh-session-persistence-jsonl';
 import {SESSION_FORMAT_VERSION} from '@deepseek-ai/dsh-session';
-import {assertStoredId,validateStoredEvents,SessionPersistenceCorruptionError} from '@deepseek-ai/dsh-session-persistence';
+import {assertStoredId,validateStoredEvents,SessionPersistenceCorruptionError,SessionPersistenceNotFoundError} from '@deepseek-ai/dsh-session-persistence';
 import {zstdCompressSync,constants} from 'node:zlib';
 import {recoveryNotice} from './notices.mjs';
 
@@ -15,6 +15,16 @@ export function classifyRecovery(event) {
 }
 
 export default class DeepBridgePersistence extends JsonlPersistence {
+  cleanupBlocked=new Set();
+  async open(id,...args) {
+    if(this.cleanupBlocked.has(id))throw new SessionPersistenceNotFoundError(id);
+    return super.open(id,...args);
+  }
+  async create(header,...args) {
+    if(this.cleanupBlocked.has(header.id))throw Error('Deleted session cannot be recreated.');
+    return super.create(header,...args);
+  }
+  forgetRetired(ids) {for(const id of ids)this.coldLogMemo.delete(id);}
   async persistBatch(header,events,materialized,inherited) {
     return super.persistBatch(header,events.map(classifyRecovery),materialized,inherited);
   }

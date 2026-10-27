@@ -46,7 +46,7 @@ def main():
     )
     chat_key = hashlib.sha256(
         json.dumps(
-            [hashlib.sha256(str(project).encode()).hexdigest(), "cleanup-fixture-B"],
+            [hashlib.sha256(str(project).encode()).hexdigest(), "cleanup-fixture-E"],
             separators=(",", ":"),
         ).encode()
     ).hexdigest()
@@ -110,6 +110,17 @@ def main():
             pass
 
         def do_GET(self):
+            if self.path == "/manual-ui":
+                # Disposable fixture entry point only; never uses the real profile.
+                metadata = report / "metadata.json"
+                if not metadata.is_file():
+                    self.send_error(503, "Disposable Harness is still starting")
+                    return
+                self.send_response(303)
+                self.send_header("Location", json.loads(metadata.read_text())["url"])
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                return
             self.send_response(200)
             self.end_headers()
             value = {"request_timeout_seconds": 900}
@@ -287,6 +298,9 @@ def main():
             self.wfile.write(json.dumps(value).encode())
 
     server = ThreadingHTTPServer(("127.0.0.1", 0), Gateway)
+    (report / "manual-entry.json").write_text(
+        json.dumps({"url": f"http://127.0.0.1:{server.server_port}/manual-ui"})
+    )
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     managed = work / "managed"
@@ -305,6 +319,14 @@ def main():
         return copytree(source, destination, *args, **kwargs)
 
     bridge.shutil.copytree = copy_fixture
+    prepare_presets = bridge.full_history_presets
+
+    def initial_presets_only(*values, **options):
+        if (work / "initialized").exists():
+            raise AssertionError("Cleanup must reuse its prepared runtime, not load new code")
+        return prepare_presets(*values, **options)
+
+    bridge.full_history_presets = initial_presets_only
     presets = bridge.full_history_presets(managed, entry, server.server_port, work / "projects")
     args = bridge.parser().parse_args(
         ["--project", str(project), "--no-open", "--relay-port", str(server.server_port)]
@@ -315,7 +337,12 @@ def main():
     # Fixture imports resolve against this isolated runtime, not installed sources.
     # The fixture module is copied next to the managed native dependency link.
     copied = managed / "cleanup_ui_fixture.mjs"
-    text = (bridge.ROOT / "scripts/cleanup_ui_fixture.mjs").read_text()
+    fixture_name = (
+        "branding_ui_fixture.mjs"
+        if os.environ.get("DEEPBRIDGE_BRANDING_FIXTURE") == "1"
+        else "cleanup_ui_fixture.mjs"
+    )
+    text = (bridge.ROOT / "scripts" / fixture_name).read_text()
     copied.write_text(
         text.replace("../harness/chat-cleanup/storage.mjs", "./chat-cleanup/storage.mjs").replace(
             "../harness/project-memory/store.mjs", "./project-memory/store.mjs"

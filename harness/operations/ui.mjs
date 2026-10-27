@@ -1,5 +1,5 @@
 // Shared controls inside the native Settings shell; theme colors follow Harness.
-export function createSettingsUI(React, Native = {}) {
+export function createSettingsUI(React, Native = {}, stylesheet = '') {
   const h=React.createElement;
   if(typeof document!=='undefined'&&!document.querySelector('style[data-deepbridge-settings]')){
     const style=document.createElement('style');style.dataset.deepbridgeSettings='1';
@@ -33,37 +33,33 @@ export function createSettingsUI(React, Native = {}) {
 [role="dialog"] nav button[data-deepbridge-nav-icon]>svg{display:none}
 [role="dialog"] nav button[data-deepbridge-nav-icon]::before{content:"";display:block;width:16px;height:16px;flex:none;background:currentColor;-webkit-mask-repeat:no-repeat;mask-repeat:no-repeat;-webkit-mask-position:center;mask-position:center;-webkit-mask-size:contain;mask-size:contain}
 ${navRules}
-.db-settings{font:inherit;color:var(--dsw-alias-label-primary);min-width:0;padding:4px 0 12px}
-.db-settings h2{font-size:18px;line-height:26px;font-weight:500;margin:0 0 6px}.db-settings h3{font-size:14px;font-weight:500;margin:20px 0 10px}
-.db-settings p{margin:6px 0 12px;line-height:1.5}.db-settings small,.db-muted{color:var(--dsw-alias-label-secondary);font-size:12px}
-.db-settings .db-actions,.db-settings .db-tabs{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:12px 0}
-.db-settings .db-row{display:flex;gap:12px;align-items:flex-start;justify-content:space-between;padding:12px 0;border-bottom:1px solid color-mix(in srgb,currentColor 10%,transparent)}
-.db-settings .db-row>div{min-width:0}.db-settings .db-row strong{font-weight:500}.db-settings .db-row p{margin:4px 0}
-.db-settings .db-metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:16px 0}
-.db-settings .db-metric{padding:12px 14px;background:var(--dsw-alias-bg-layer-1);border-radius:12px}.db-settings .db-metric strong{display:block;font-size:20px;font-weight:500}
-.db-settings [aria-selected=true]{background:var(--dsw-alias-interactive-bg-hover)}
-.db-settings .db-status{padding:10px 12px;border-radius:10px;background:var(--dsw-alias-bg-layer-1);font-size:13px;margin:10px 0}.db-settings [role=alert]{color:var(--dsw-alias-state-error-primary)}
-.db-settings details{margin:8px 0;font-size:12px}.db-settings summary{cursor:pointer;color:var(--dsw-alias-label-secondary)}
-.db-settings code,.db-settings pre{font-size:11px;overflow-wrap:anywhere;white-space:pre-wrap;max-width:100%}
-.db-settings label{display:block;font-size:13px;margin:10px 0}.db-settings label input[type=checkbox]{margin-right:8px;accent-color:var(--dsw-alias-label-primary)}
-.db-settings input:not([type=checkbox]),.db-settings select,.db-settings textarea{box-sizing:border-box;font:inherit;color:inherit;background:var(--dsw-alias-bg-layer-1);border:1px solid color-mix(in srgb,currentColor 18%,transparent);border-radius:8px;padding:8px 10px;max-width:100%;width:100%}
-.db-settings textarea{min-height:88px;resize:vertical}.db-settings .db-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 12px}
-.db-settings .db-empty{color:var(--dsw-alias-label-secondary);padding:18px 0;font-size:13px}.db-settings .db-scroll{max-height:320px;overflow:auto}
-.db-settings .db-badge{font-size:11px;border-radius:6px;padding:2px 6px;background:var(--dsw-alias-bg-layer-1);white-space:nowrap}
-@media(max-width:600px){.db-settings .db-grid{grid-template-columns:1fr}.db-settings .db-row{flex-wrap:wrap}}
+${stylesheet}
 `;document.head.appendChild(style);
   }
-  return {h,
-    section:(title,description,...children)=>h('section',{className:'db-settings','aria-label':title},h('h2',null,title),description&&h('p',{className:'db-muted'},description),...children),
-    button:(label,onClick,disabled=false,extra={})=>h(Native.Button||'button',{type:'button',variant:'outline',size:'sm',onClick,disabled,...extra},label),
+  const paths={shield:'M12 3 4 6v6c0 5 8 9 8 9s8-4 8-9V6l-8-3Zm-4 9 3 3 5-6',
+    info:'M12 8h.01M12 11v5M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z',
+    alert:'M12 8v5m0 3h.01M10 4 2 18h20L14 4a2 2 0 0 0-4 0Z'};
+  const icon=name=>h('svg',{className:'db-icon',viewBox:'0 0 24 24',fill:'none',stroke:'currentColor',strokeWidth:1.6,strokeLinecap:'round',strokeLinejoin:'round','aria-hidden':true},h('path',{d:paths[name]||paths.info}));
+  return {h,icon,
+    section:(title,description,...children)=>h('section',{className:'db-settings','aria-label':title},h('header',{className:'db-heading'},h('h2',null,title),description&&h('p',{className:'db-muted'},description)),...children),
+    button:(label,onClick,disabled=false,extra={})=>{
+      const {tone='secondary',className='',...props}=extra;
+      return h('button',{type:'button',className:'db-button '+className,'data-tone':tone,onClick,disabled,...props},label);
+    },
     actions:(...children)=>h('div',{className:'db-actions'},...children),
-    row:(title,body,action,key=title)=>h('div',{className:'db-row',key,role:'group','aria-label':title},h('div',null,h('strong',null,title),body&&h('div',null,body)),action),
-    status:(text,error=false)=>text&&h('div',{className:'db-status',role:error?'alert':'status'},text),
+    row:(title,body,action,key=title)=>h('div',{className:'db-row',key,role:'group','aria-label':title},h('div',{className:'db-row-body'},h('strong',null,title),body&&h('div',null,body)),action),
+    status:(text,error=false)=>text&&h('div',{className:'db-status',role:error?'alert':'status'},icon(error?'alert':'info'),h('span',null,text)),
     empty:text=>h('p',{className:'db-empty'},text),
     details:(label,value)=>h('details',null,h('summary',null,label),h('pre',null,typeof value==='string'?value:JSON.stringify(value,null,2))),
     badge:text=>h('span',{className:'db-badge'},text),
     metric:(label,value)=>h('div',{className:'db-metric',key:label},h('strong',null,value??'—'),h('small',null,label)),
-    field:(label,control)=>h('label',null,h('span',null,label),React.cloneElement(control,{'aria-label':label})),
+    field:(label,control)=>control.props?.type==='checkbox'?
+      h('label',{className:'db-field db-check',key:label},React.cloneElement(control,{'aria-label':label}),h('span',null,label)):
+      h('label',{className:'db-field',key:label},h('span',null,label),React.cloneElement(control,{'aria-label':label})),
+    surface:(title,description,...children)=>h('section',{className:'db-surface'},h('h3',null,title),description&&h('p',null,description),...children),
+    footer:(summary,...buttons)=>h('div',{className:'db-footer'},summary&&h('div',{className:'db-footer-summary'},summary),h('div',{className:'db-actions'},...buttons)),
+    protected:text=>h('div',{className:'db-protected'},icon('shield'),h('span',null,text)),
+    path:value=>String(value||'').replaceAll('\\','/').split('/').filter(Boolean).slice(-2).join(' / '),
     short:value=>value?String(value).slice(0,12):'Unavailable',
   };
 }

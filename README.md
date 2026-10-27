@@ -1,11 +1,24 @@
-# deepthink
+<p align="center"><img src="assets/deepbridge-mark.svg" width="76" alt="DeepBridge bridge logo"></p>
+<h1 align="center">DeepBridge Harness</h1>
+<p align="center">Your workspace for focused, connected work.</p>
 
-DeepBridge / SeekBridge connects DeepSeek Harness to your normally authenticated
-DeepSeek browser session through a local OpenAI-compatible gateway. It also
-provides isolated target browsers for authorized authenticated and anonymous testing.
+DeepBridge Harness combines native agent chat, Trajectory, persistent project
+memory and isolated audit browsers with a local browser-backed model gateway.
+The approved bridge identity appears in the sidebar, welcome screen, browser tab
+and favicon. Native conversation controls, including current-mode indicators,
+permission selection and model selection, remain available.
 
-This repository is the complete installable source for **DeepBridge and our
-Harness customizations**. Clone it on another Windows PC and follow
+![DeepBridge Harness welcome screen](assets/deepbridge-harness.png)
+
+[View the native conversation screen with Trajectory and mode controls](assets/deepbridge-conversation.png).
+
+The interface is composed from owned plugins and the pinned upstream SDK.
+See [upstream dependencies and licensing](UPSTREAM.md) for attribution and
+technical identifiers. Provider websites, package names, persisted chat IDs and
+API contracts retain their real identities; branding never rewrites chat content.
+
+This repository is the complete installable source for **DeepBridge Harness and
+its gateway**. Clone it on another Windows PC and follow
 [INSTALL.md](INSTALL.md); you do not need files from the original development PC.
 The integrated application requires Windows with WSL2. It is not a native macOS
 or Linux-only installer.
@@ -23,6 +36,7 @@ well as its temporary data, while preserving project directories. See
 | `app/`, `deepbridge.py`, `seekbridge.py` | Gateway, Windows/WSL launcher, browser controls, update and recovery services |
 | `harness/project-memory/`, `website-search/`, `target-browser/`, `recovery-ui/` | Context/preset customizations, search, target tools and recovery notices |
 | `harness/operations/`, `harness/chat-cleanup/` | Native Settings for activity, updates, recovery, skill labs, shared budgets, retest reports, offline rehearsal and chat cleanup |
+| `harness/branding/`, `assets/` | Bridge logo, sidebar/welcome identity, browser title, favicon and real sample-data README screenshots |
 | `harness/skills/`, `harness/audit-recipes/` | Bundled testing skills, required references, attribution and audit recipes |
 | `scripts/`, `maintenance/`, `tests/`, templates and dependency constraints | Setup, maintenance, reproducible checks and configuration defaults |
 
@@ -69,9 +83,9 @@ automatic original-evidence restoration and exact long-line source reads. See
   recovery. Separate settings sections provide skill evaluation/promotion,
   shared target budgets, reviewed retest reports and isolated offline HAR rehearsal.
   See [OPERATIONS.md](OPERATIONS.md).
-- **Chat cleanup** previews archived-chat retirement, requires confirmation and
+- **Chat cleanup** searches archived chats, previews retirement, requires confirmation and
   removes the selected chat's context and lets you keep chosen generated outputs
-  while preserving project files and unrelated chats. See [CHAT_CLEANUP.md](CHAT_CLEANUP.md).
+  while preserving project files and unrelated chats. Deletion keeps the native process and connection running. See [CHAT_CLEANUP.md](CHAT_CLEANUP.md).
 - Delivery checkpoints keep timeout/resume and gateway restarts from reinjecting
   already delivered history into an existing chat. Only hashes and chat metadata persist.
 - Restart restoration verifies the original chat's visible content before Send;
@@ -101,7 +115,7 @@ Requirements:
 - WSL2 with Python 3.11 or newer and Windows interop enabled.
 - Node.js 24 or newer installed **inside WSL**.
 - Git and access to this repository.
-- Your own DeepSeek account; complete normal login and verification manually.
+- Your own provider account; complete normal login and verification manually.
 
 Clone into your Windows user folder and install the Windows dependencies in
 PowerShell. `--dev` also installs the validators used by **Safe updates**:
@@ -145,14 +159,14 @@ deepbridge --stop
 ```
 
 Use `deepbridge --login --think` when the website requires normal login again.
-To use installed Google Chrome or Microsoft Edge for DeepSeek, run
+To use installed Google Chrome or Microsoft Edge for the model provider, run
 `deepbridge --browser chrome --login --think` or
 `deepbridge --browser msedge --login --think`. Sign in normally in that dedicated
 window. Each browser has a separate persistent profile; ordinary personal browser
 profiles are not opened or copied. Set `BROWSER_CHANNEL=chrome` (or `msedge`) in
 the private `.env` for subsequent starts without the flag. Target testing browsers
-keep their existing profiles. A browser choice does not bypass DeepSeek's security
-checks; a device-risk block still requires normal verification or DeepSeek support.
+keep their existing profiles. A browser choice does not bypass the provider's security
+checks; a device-risk block still requires normal verification or provider support.
 The dedicated `--login` flow records passive transport diagnostics in
 `.data/login-diagnostics-<browser>.json`, including failed-request methods, HTTP
 status, content-type category and allowed methods. It never records request/response
@@ -169,7 +183,7 @@ Only those flags/codes are saved; tokens, answers and raw bodies are discarded.
 Successful challenge image/script downloads are omitted so they cannot crowd
 verification out of the report.
 
-An explicitly selected Firefox profile can provide an existing DeepSeek login to
+An explicitly selected Firefox profile can provide an existing provider login to
 the managed browser without an intermediate credential export file. From Windows:
 
 ```powershell
@@ -182,14 +196,14 @@ For the short version, run this in WSL from your usual project folder:
 deepbridge --import-firefox --think
 ```
 
-This detects the Windows Firefox profile with a saved DeepSeek login, imports it
+This detects the Windows Firefox profile with a saved provider login, imports it
 into Chromium, and starts/reuses Harness. It prefers the default Firefox profile;
 if several logged-in profiles remain ambiguous, it stops before restarting the
 gateway. No profile path is needed in the usual case. In Windows PowerShell,
 `python seekbridge.py --import-firefox --headed --start` also auto-detects the profile.
 Use the explicit profile path above when you need to choose a particular account.
 
-The importer reads only default-container DeepSeek cookies and the `userToken`
+The importer reads only default-container provider cookies and the `userToken`
 local-storage entry for `https://chat.deepseek.com`. Firefox is opened read-only;
 other websites, saved passwords, CAPTCHA-provider storage, containers and browsing
 history are not imported. UTF-8/UTF-16 and bounded raw Snappy values are supported.
@@ -197,7 +211,7 @@ Cookie expiry is converted using Firefox's database schema, supporting both olde
 seconds and newer milliseconds formats.
 Destination state is staged through a locally fulfilled origin page without sending
 a login request. An import receipt reports counts only; browser authentication must
-still be verified. DeepSeek can require verification again or reject a migrated session.
+still be verified. The provider can require verification again or reject a migrated session.
 Close a separate managed login window before importing; `--start` drains an owned API.
 Configuration starts from [.env.example](.env.example). The launcher generates local
 credentials; keep `.env` and runtime data private. Do not copy browser credentials

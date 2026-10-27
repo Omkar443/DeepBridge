@@ -18,11 +18,17 @@ def fixture(tmp_path):
 
 def test_stage_is_immutable_and_excludes_runtime_and_credentials(tmp_path):
     releases, root = fixture(tmp_path)
+    stylesheet = root / "harness/operations/styles.mjs"
+    stylesheet.parent.mkdir(parents=True)
+    stylesheet.write_text("export default `.db-button { border-radius: 9px; }`;\n")
     candidate = releases.stage(validator=lambda _source: None)
     assert candidate != releases.running
     assert version(manifest(root)) == candidate
     assert not list((releases.directory / candidate / "source").glob(".env"))
     assert not (releases.directory / candidate / "source/.data").exists()
+    assert (
+        releases.directory / candidate / "source/harness/operations/styles.mjs"
+    ).read_bytes() == stylesheet.read_bytes()
     releases.approved(candidate)
     (root / "app/main.py").write_text("VERSION = 3\n")
     with pytest.raises(ValueError, match="changed"):

@@ -24,11 +24,21 @@ export function apply(ctx,config) {
       job=ctx.jobs.start({kind:'bash',label:'Disposable child job',owner:child,
         run:()=>({done,cancel:()=>finish({status:'killed',output:''})})});
     }else if(op==='stop'&&job){ctx.jobs.kill(job,child,'fixture verified');await ctx.jobs.wait(job,5000,child);job=null;}
-    res.end(JSON.stringify({job}));
+    res.end(JSON.stringify({job,pid:process.pid}));
   }}));
   const timer=setInterval(async()=>{
     if(!existsSync(join(config.report,'stop.json')))return;
-    clearInterval(timer);for(const handle of handles)await handle.dispose();process.kill(process.pid,'SIGINT');
+    clearInterval(timer);
+    if(!ctx.sessions.get('cleanup-fixture-A')) {
+      const old=handles.find(handle=>handle.agent.id==='cleanup-fixture-D');await old?.dispose();
+      const resumed=await ctx.agents.resume({resumeSessionId:'cleanup-fixture-D'});handles.push(resumed);
+      const session=resumed.agent.session;
+      const preserved=session.header.parentSession==='cleanup-fixture-A'&&Array.from({length:session.seq},(_,i)=>session.eventAt(i))
+        .some(e=>JSON.stringify(e.data).includes('Synthetic cleanup fixture A'));
+      const store=new ProjectStore(config.archiveRoot,config.project);store.archive(session);store.close();
+      writeFileSync(join(config.report,'child-resume.json'),JSON.stringify({seeded_child_resumed_without_parent:preserved}));
+    }
+    for(const handle of handles)await handle.dispose();process.kill(process.pid,'SIGINT');
   },100);
   ctx.on('dispose',()=>clearInterval(timer));
   (async()=>{
@@ -36,7 +46,7 @@ export function apply(ctx,config) {
     if(!existsSync(join(config.work,'initialized'))) {
       const workspace=await ctx.workspaceRegistry.create(config.project,'Cleanup fixture project');
       let parent;
-      for(const suffix of ['A','B','C','D']) {
+      for(const suffix of ['A','B','C','D','E']) {
         const project=suffix==='C'?join(config.project,'second-project'):config.project;
         mkdirSync(project,{recursive:true});
         if(suffix==='C')writeFileSync(join(project,'main.py'),'PRESERVE_SECOND_PROJECT\n');
@@ -52,11 +62,11 @@ export function apply(ctx,config) {
         handle.agent.session.append('user/message',createUserMessage({content:[{type:'text',text:'Synthetic cleanup fixture '+suffix}],source:{kind:'user'}}),{surfaceOp:'append'});
         handle.agent.session.append('deepbridge/recovery',{reason:'waiting_login',attempt:1});
         await owner.attachSession(id);
-        await ctx.sessionController.rename({sessionId:id,title:'Archived cleanup fixture '+suffix});
+        await ctx.sessionController.rename({sessionId:id,title:suffix==='E'?'Recovery inspect fixture':'Archived cleanup fixture '+suffix});
         await ctx.sessions.flush(handle.agent.session);
         store.archive(handle.agent.session);
         if(suffix==='C')store.db.prepare('INSERT INTO records VALUES(?,?,?)').run('finding/shared',1,JSON.stringify({citations:[{session:id,seq:0}]}));
-        await ctx.workspaceRegistry.archiveSession(id);
+        if(suffix!=='E')await ctx.workspaceRegistry.archiveSession(id);
         if(suffix==='A')writeFileSync(join(config.home,'sessions',projectKey(config.project),id,'result.txt'),'kept fixture output');
         store.close();
       }

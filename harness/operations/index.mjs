@@ -8,7 +8,7 @@ import {hash,namespace,parentSession} from './trace.mjs';
 import {lastConfirmedAction} from './archive.mjs';
 import {nativeSkillSnapshot,promoteSkill,recoverPromotions} from './skills.mjs';
 export const name='deepbridge-operations';
-export const inject=['webServer','connection','agents','sessions','jobs','sessionPersistence','skills'];
+export const inject=['webServer','connection','agents','sessions','jobs','sessionPersistence','skills','workspaceRegistry'];
 export async function gatewayRequest(config,path,body,fetcher=fetch) {
   let response;
   try {
@@ -29,7 +29,7 @@ export function apply(ctx,config) {
   mkdirSync(config.stateRoot,{recursive:true,mode:0o700});
   let promotionRecovery=recoverPromotions(config);
   const pending=join(config.stateRoot,'update-request.json'),draining=join(config.stateRoot,'draining');
-  const idle=()=>!ctx.agents.list().some(a=>a.status!=='idle'||a.inbox.nextTurn.length||a.inbox.nextStep.length)&&
+  const idle=()=>!ctx.get?.('agentLoop')?.cleanupState?.().blocked&&!ctx.agents.list().some(a=>a.status!=='idle'||a.inbox.nextTurn.length||a.inbox.nextStep.length)&&
     !allJobs(ctx).some(j=>['running','stopping'].includes(j.status));
   ctx.on('agent/pre-step',(_event,next)=>{if(existsSync(draining))throw Error('A verified update is reconnecting Harness.');return next();});
   async function gateway(path,body) {
@@ -69,7 +69,9 @@ export function apply(ctx,config) {
     if(body.op==='recovery') {
       const value=await gateway('recovery');
       const stored=await ctx.sessionPersistence.list();
+      const archived=new Set(ctx.workspaceRegistry.archivedSessionIds);
       return {...value,live:nativeActivity(ctx).sessions,chats:stored.slice(-200).map(item=>({id:item.header.id,parent:parentSession(item.header),
+        archived:archived.has(item.header.id),origin:item.header.origin??null,
         session_key:hash(namespace({header:item.header,id:item.header.id})),project:item.header.cwd??null,
         last_action:lastConfirmedAction(config.archiveRoot,item.header)}))};
     }
@@ -77,7 +79,8 @@ export function apply(ctx,config) {
     if(body.op==='stage')return gateway('updates/stage',{});
     if(body.op==='queue_update') {
       const state=await gateway('updates');
-      if(state.state!=='validated'||state.candidate!==body.candidate)throw Error('Stage and validate the current code first.');
+      if(state.state!=='validated'||state.candidate!==body.candidate||state.disk!==body.candidate)
+        throw Error('Staged source changed. Stage and validate the current code again.');
       try{await promisify(execFile)(process.execPath,['--experimental-vm-modules',fileURLToPath(new URL('./validate.mjs',import.meta.url)),config.releaseRoot,body.candidate],{timeout:10000,maxBuffer:32768});}
       catch{throw Error('Staged JavaScript validation failed or timed out. Active work was preserved.');}
       writeFileSync(pending,JSON.stringify({candidate:body.candidate,created_at:Date.now()}),{flag:'wx',mode:0o600});

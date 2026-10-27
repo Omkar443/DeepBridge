@@ -41,5 +41,8 @@ resources, readable disk status and no cleanup of a running user's data.
 For explicit archived-chat retirement, use the Harness **Chat cleanup** panel;
 see [chat cleanup](../CHAT_CLEANUP.md). Its confirmed expiring manifest defines
 the deletion scope. Protect project files, unrelated chat data and uncertain receipts.
-Require a fresh authenticated idle check and graceful native shutdown. Preview
+Require a fresh authenticated idle check, session-setup admission fence and
+ordered disposal of only the selected sessions. The running web server stays up.
+The Python executor still acquires every selected native kernel lease before
+retiring files. A missing lifecycle adapter refuses deletion. Preview
 drift or an unavailable check must retain originals. Test on disposable data only.

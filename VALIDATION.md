@@ -1,5 +1,67 @@
 # Validation status — 2026-10-28
 
+## DeepBridge Harness identity
+
+The owned branding plugin passed **107 JavaScript checks**, **44 launcher/update
+Python tests**, Ruff lint/format checks, a dedicated installed-SDK branding test,
+and the full native Settings/cleanup workflow. The branding test verified the
+matching bridge drawing in sidebar and welcome screen, branded browser-title
+suffix and favicon, welcome typography, Trajectory switching, current-mode
+selector interaction and all six custom Settings sections. It recorded zero
+page errors and zero model requests.
+
+README screenshots come from real native rendering with synthetic chats and a
+disposable workspace. Installed SDK code, API/package identifiers, user messages,
+archived evidence and provider origins were not rewritten. The official brand
+occupant is disabled only in the owned runtime overlay; native conversation and
+composer occupants remain registered. See [UPSTREAM.md](UPSTREAM.md).
+
+## Approved Settings redesign
+
+The six DeepBridge-owned sections share the approved visual direction through
+`harness/operations/ui.mjs` and the embedded `styles.mjs` source. The change
+passed **105 JavaScript regressions**, **44 launcher/update Python tests**, Ruff
+lint/format checks and the complete disposable installed-SDK browser workflow.
+The browser verified styled controls, cleanup search with retained selection,
+explicit confirmations, all existing action workflows, both native themes, and
+all six sections at a narrow viewport with no horizontal overflow or page errors.
+Cleanup retained the same native process and showed no reconnect indicator.
+
+Desktop, review, narrow and light-theme captures are local validation artifacts;
+they contain only synthetic fixture data. They are excluded from releases.
+The shared style source is included in immutable release staging, so rebuilding
+or installing another PC does not depend on a local preview image or external
+stylesheet. Built-in Harness sections keep their original presentation.
+
+## Seamless chat deletion follow-up
+
+The follow-up passed **73 focused Python regressions**, **105 JavaScript tests**,
+ten installed-SDK recovery-persistence checks and the native lifecycle contract
+check. The complete disposable installed-SDK browser workflow passed with
+`native_process_preserved: true`, `no_reconnecting_during_deletion: true`,
+zero page errors and zero model requests. It deleted selected chats across two
+projects, including owned subagents and referenced context; retained project
+files and kept output; and resumed an independent seeded fork after deletion.
+Lost cleanup responses were reconciled without resubmission. Other Settings
+controls were also exercised against their synthetic gateway fixtures.
+
+The lifecycle check verifies setup-race refusal, creation/resume admission,
+ordered per-session disposal, failure retention, unrelated-owner preservation,
+workspace index removal and refusal of late retired-cache writes. The worker
+uses the admitted runtime's copied Python executor. Interrupted live requests
+are inspected rather than replayed. Legacy restart receipts remain compatible.
+An update-relay regression verifies restoration of an unavailable owned relay
+before reading saved preferences, without replaying login or target actions.
+
+```text
+node scripts/check_cleanup_lifecycle.mjs /absolute/path/to/dsh/lib/bin.js
+node scripts/check_recovery_persistence.mjs /absolute/path/to/dsh/lib/bin.js
+python scripts/check_chat_cleanup_ui.py
+```
+
+The full Python-suite counts below belong to the earlier baseline; they are not
+a new full-suite run for this follow-up. No real user chat was deleted by these checks.
+
 ## Current feature and button verification
 
 Final verification passed **824 Python tests** in two isolated groups: **392**

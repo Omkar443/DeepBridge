@@ -6,6 +6,33 @@ import {createFeatureSections} from '../harness/operations/features-ui.mjs';
 import {createRetestSection} from '../harness/operations/retest-ui.mjs';
 import {createRehearsalSection} from '../harness/operations/rehearsal-ui.mjs';
 import {readFileSync} from 'node:fs';
+
+test('Inspect chat navigates to the conversation rather than only staging its data',async()=>{
+  const oldFetch=globalThis.fetch,opened=[];
+  globalThis.fetch=async(_url,{body})=>({ok:true,json:async()=>JSON.parse(body).op==='snapshot'?
+    {native:{sessions:[],jobs:[]},gateway:{state:'connected',workers:[],requests:[]},update:{state:'idle'}}:
+    {continuity:[{session_key:'known',confirmed_turns:1}],chats:[{id:'archived-B',session_key:'known'}],actions:[],targets:[],interrupted_requests:[]}});
+  const app=mountSettings((ctx,React,ui)=>{
+    ctx.sessions={open(){throw Error('Projection staging alone does not navigate');}};
+    ctx.uiWorkspace={openSession:id=>opened.push(id)};
+    installOperationsUI(ctx,React,ui);
+  });
+  try {
+    app.render();await settle();button(app.render(),'Recovery').props.onClick();app.render();await settle();
+    button(app.render(),'Inspect chat').props.onClick();assert.deepEqual(opened,['archived-B']);
+  } finally {app.unmount();globalThis.fetch=oldFetch;}
+});
+
+for(const flags of [{archived:true},{origin:'subagent'}])test('Recovery avoids invalid direct navigation for '+JSON.stringify(flags),async()=>{
+  const oldFetch=globalThis.fetch;
+  globalThis.fetch=async(_url,{body})=>({ok:true,json:async()=>JSON.parse(body).op==='snapshot'?
+    {native:{sessions:[],jobs:[]},gateway:{state:'connected',workers:[],requests:[]},update:{state:'idle'}}:
+    {continuity:[{session_key:'known',confirmed_turns:1}],chats:[{id:'retained',session_key:'known',...flags}],actions:[],targets:[],interrupted_requests:[]}});
+  const app=mountSettings(installOperationsUI);
+  try{app.render();await settle();button(app.render(),'Recovery').props.onClick();app.render();await settle();
+    const tree=app.render();assert(!button(tree,'Inspect chat'));assert(text(tree).includes(flags.archived?'Archived chat.':'Owned subagent context.'));
+  }finally{app.unmount();globalThis.fetch=oldFetch;}
+});
 test('healthy Activity polling cannot hide a failed Recovery load',async()=>{
   const originalSet=globalThis.setTimeout,originalClear=globalThis.clearTimeout,timers=[];
   globalThis.setTimeout=(fn,ms)=>{const token={fn,ms};timers.push(token);return token;};globalThis.clearTimeout=()=>{};

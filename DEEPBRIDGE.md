@@ -1,4 +1,4 @@
-# DeepBridge launcher
+# DeepBridge Harness launcher
 
 Follow [INSTALL.md](INSTALL.md) for installation and updates. Run the integrated
 launcher inside WSL with source on a Windows drive; browser automation stays on

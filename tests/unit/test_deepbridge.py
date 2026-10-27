@@ -8,6 +8,47 @@ from app.cli import deepbridge as bridge
 from app.cli.deepbridge_windows import browser_url
 
 
+def test_cleanup_restart_preserves_prepared_code_and_configuration(tmp_path, monkeypatch):
+    args = bridge.parser().parse_args(["--project", str(tmp_path / "project")])
+    prepared = []
+    disk = tmp_path / "pending-source.py"
+    runtime = tmp_path / "runtime.py"
+    disk.write_text("verified code")
+    monkeypatch.setattr(bridge, "http_json", lambda *_: (200, {"request_timeout_seconds": 900}))
+
+    def compose(*_args, **_kwargs):
+        prepared.append(True)
+        runtime.write_text(disk.read_text())
+        return tmp_path / "presets"
+
+    monkeypatch.setattr(bridge, "full_history_presets", compose)
+    monkeypatch.setattr(
+        bridge, "harness_overlay", lambda path, *_: path.write_text("verified config")
+    )
+    overlay = bridge.prepare_harness(args, tmp_path, tmp_path / "sdk")
+    disk.write_text("pending unvalidated source")
+    assert bridge.prepare_harness(args, tmp_path, tmp_path / "sdk", reuse_runtime=True) == overlay
+    assert runtime.read_text() == "verified code"
+    assert overlay.read_text() == "verified config"
+    assert len(prepared) == 1
+    overlay.unlink()
+    with pytest.raises(RuntimeError, match="configuration is missing"):
+        bridge.prepare_harness(args, tmp_path, tmp_path / "sdk", reuse_runtime=True)
+
+
+def test_cleanup_restart_loop_reuses_runtime_without_replaying_launch_actions(monkeypatch):
+    outcomes = iter(["cleanup_restart", "cleanup_restart", 0])
+    reused = []
+
+    def launch(*_args, reuse_runtime=False):
+        reused.append(reuse_runtime)
+        return next(outcomes)
+
+    monkeypatch.setattr(bridge, "_run_harness_once", launch)
+    assert bridge.run_harness(None, None, None, None) == 0
+    assert reused == [False, True, True]
+
+
 def test_help_documents_short_firefox_transfer_command():
     help_text = bridge.parser().format_help()
     assert "deepbridge --import-firefox --think" in help_text
@@ -157,6 +198,9 @@ def test_full_history_policy_preserves_tools_and_source(tmp_path, timeout):
     changed = (target / "standard/agent.cordis.yml").read_text()
     assert "project-memory" in changed and "archiveRoot" in changed
     assert (tmp_path / "managed/target-browser/index.mjs").is_file()
+    assert (tmp_path / "managed/branding/client.js").is_file()
+    worker = tmp_path / "managed/chat-cleanup/executor/app/cli/native_cleanup_worker.py"
+    assert worker.read_bytes() == (bridge.ROOT / "app/cli/native_cleanup_worker.py").read_bytes()
     # Startup must never turn a bundled candidate into an active skill without its lab gate.
     candidates = json.loads((bridge.ROOT / "harness/skill-labs.json").read_text())
     assert all(not (tmp_path / "managed/skills" / name).exists() for name in candidates)
@@ -223,7 +267,9 @@ def test_overlay_has_full_answer_budget_and_no_embedded_key(tmp_path, monkeypatc
     assert overrides["web-search-deepseek"] == {"id": "web-search-deepseek", "disabled": True}
     assert overrides["web"] == {"id": "web", "config": {"searchProvider": "deepbridge-website"}}
     assert overrides["session-persistence-jsonl"]["disabled"] is True
+    assert overrides["ui-brand-official"]["disabled"] is True
     entries = {row["id"]: row for group in value for row in group.get("insert", [])}
+    assert Path(entries["deepbridge-branding"]["name"]).parent.name == "branding"
     assert Path(entries["deepbridge-session-persistence"]["name"]).name == "persistence.mjs"
     assert Path(entries["deepbridge-website-search"]["name"]).parent.name == "website-search"
     assert Path(entries["deepbridge-target-browser"]["name"]).parent.name == "target-browser"
@@ -233,6 +279,17 @@ def test_overlay_has_full_answer_budget_and_no_embedded_key(tmp_path, monkeypatc
     assert Path(cleanup["config"]["sessionRoot"]).name == "sessions"
     assert Path(cleanup["config"]["storageRoot"]).name == "storages"
     assert Path(cleanup["config"]["stateRoot"]).name == "cleanup"
+    assert (
+        "executor/app/cli/native_cleanup_worker.py" in Path(cleanup["config"]["worker"]).as_posix()
+    )
+    assert all(
+        overrides[key]["disabled"]
+        for key in ("agent-loop", "workspace", "session-projection-cache")
+    )
+    assert all(
+        key in entries
+        for key in ("deepbridge-agent-loop", "deepbridge-workspace", "deepbridge-projection-cache")
+    )
     assert "PRIVATE" not in path.read_text()
 
 
@@ -282,6 +339,27 @@ def test_running_audit_does_not_delay_reopening_harness(monkeypatch):
         bridge.time, "sleep", lambda *_: pytest.fail("Do not wait for the active audit")
     )
     bridge.ensure_gateway(bridge.parser().parse_args([]))
+
+
+def test_update_restart_restores_relay_before_reading_saved_preferences(monkeypatch):
+    events = []
+    args = bridge.parser().parse_args(["--project", "/synthetic/project"])
+    monkeypatch.setattr(bridge, "ensure_relay", lambda *_: events.append("relay"))
+
+    def preferences(*_args):
+        if not events:
+            return 0, {}
+        assert events == ["relay"]
+        events.append("preferences")
+        return 200, {"deepthink_enabled": True, "browser_channel": "chromium"}
+
+    monkeypatch.setattr(bridge, "http_json", preferences)
+    monkeypatch.setattr(bridge.os, "execv", lambda executable, command: events.append(command))
+    bridge.restart_after_update(args)
+    command = events[-1]
+    assert "--think" in command and "--no-open" in command
+    assert command[command.index("--project") + 1] == str(args.project)
+    assert not any(flag in command for flag in ("--login", "--target", "--import-firefox"))
 
 
 async def test_preferences_require_auth_and_strict_boolean():

@@ -22,7 +22,33 @@ async def verify(url, work):
     async with async_playwright() as pw:
         browser = await pw.chromium.launch(headless=True, channel="chromium", chromium_sandbox=True)
         try:
-            page = await browser.new_page()
+            page = await browser.new_page(
+                viewport={"width": 1460, "height": 1050}, color_scheme="dark"
+            )
+            visual_root = ROOT / ".reports/settings-design"
+            visual_root.mkdir(parents=True, exist_ok=True)
+
+            async def capture(name):
+                if name == "cleanup-review":
+                    await page.get_by_role("heading", name="Review cleanup", exact=True).wait_for()
+                await page.wait_for_function("""() =>
+                    ![...document.querySelectorAll(
+                        '.db-settings .db-status,.db-settings .db-empty')]
+                    .some(el=>/^Loading(?:…|\\.\\.\\.| )/.test(el.textContent.trim()))
+                """)
+                await page.get_by_role("dialog").evaluate("""el=>{
+                    document.activeElement?.blur();
+                    for(const node of [el,...el.querySelectorAll('*')])node.scrollTop=0;
+                }""")
+                await page.get_by_role("dialog").screenshot(path=str(visual_root / (name + ".png")))
+                assert await page.locator(".db-settings").evaluate(
+                    "el=>el.scrollWidth<=el.clientWidth+1"
+                )
+                assert await page.locator(".db-settings .db-button").evaluate_all(
+                    "els=>els.every(el=>el.getBoundingClientRect().height>=33 && "
+                    "parseFloat(getComputedStyle(el).borderRadius)>=8)"
+                )
+
             lost_cleanup_replies = 0
             manual_status_reads = 0
             list_outage = True
@@ -51,7 +77,10 @@ async def verify(url, work):
                         body=json.dumps({"error": "Synthetic stored-session unavailable"}),
                     )
                 if route.request.post_data_json.get("op") == "commit":
-                    await route.fetch()
+                    response = await route.fetch()
+                    if not response.ok:
+                        (work / "commit-error.json").write_text(await response.text())
+                        return await route.fulfill(response=response)
                     lost_cleanup_replies += 1
                     await route.abort()
                 else:
@@ -125,20 +154,24 @@ async def verify(url, work):
             await page.get_by_role("button", name="Chat cleanup", exact=True).click(timeout=20000)
             await page.get_by_text("Synthetic stored-session unavailable", exact=True).wait_for()
             assert not await page.get_by_text("No archived chats to clean.", exact=True).count()
-            assert await page.get_by_role(
-                "button", name="Preview cleanup", exact=True
-            ).is_disabled()
+            assert await page.get_by_role("button", name="Review cleanup", exact=True).is_disabled()
             await page.get_by_role("button", name="Refresh", exact=True).click()
             await page.get_by_label(re.compile("Archived cleanup fixture A")).check(timeout=20000)
             await page.get_by_label(re.compile("Archived cleanup fixture C")).check()
-            await page.get_by_role("button", name="Preview cleanup", exact=True).click()
+            await page.get_by_label("Find archived chats", exact=True).fill("fixture A")
+            assert await page.get_by_label(re.compile("Archived cleanup fixture A")).count() == 1
+            assert await page.get_by_label(re.compile("Archived cleanup fixture C")).count() == 0
+            await page.get_by_label("Find archived chats", exact=True).fill("")
+            await capture("cleanup")
+            await page.get_by_role("button", name="Review cleanup", exact=True).click()
+            await capture("cleanup-review")
             await page.get_by_text(
                 "1 other memory record(s) reference this context. "
                 "Their citations will show that the source chat was deleted.",
                 exact=True,
             ).wait_for()
             await page.get_by_role("button", name="Back", exact=True).click()
-            await page.get_by_role("button", name="Preview cleanup", exact=True).click()
+            await page.get_by_role("button", name="Review cleanup", exact=True).click()
             await page.get_by_label(re.compile("Keep output:.*result.txt")).check(timeout=20000)
             deletion = page.get_by_role("button", name="Delete permanently", exact=True)
             assert await deletion.is_disabled()
@@ -146,6 +179,28 @@ async def verify(url, work):
                 "I confirm permanent deletion of the selected archived chats "
                 "and listed subagent sessions."
             ).check()
+
+            async def native_identity():
+                response = await page.request.post(
+                    url.split("/?")[0] + "/api/cleanup-fixture-jobs",
+                    data={"op": "snapshot"},
+                    headers={"Origin": url.split("/?")[0]},
+                )
+                assert response.ok
+                return (await response.json())["pid"]
+
+            native_pid = await native_identity()
+            await page.evaluate("""() => {
+                window.cleanupReconnects = 0;
+                window.cleanupObserver = new MutationObserver(() => {
+                    if (/\\bReconnecting[. …]/.test(document.body.innerText)) {
+                        window.cleanupReconnects++;
+                    }
+                });
+                window.cleanupObserver.observe(document.body, {
+                    subtree:true, childList:true, characterData:true
+                });
+            }""")
             await deletion.click()
             await page.get_by_text(re.compile(r"Cleanup completed[.]")).wait_for(timeout=120000)
             await page.get_by_label(re.compile("Archived cleanup fixture A")).wait_for(
@@ -156,10 +211,15 @@ async def verify(url, work):
             )
             assert await page.get_by_label(re.compile("Archived cleanup fixture B")).count() == 1
             phase("cleanup_verified")
+            assert await native_identity() == native_pid, "Cleanup restarted the native process"
+            assert await page.evaluate("window.cleanupReconnects") == 0, (
+                "Cleanup disconnected the visible UI"
+            )
+            await page.evaluate("window.cleanupObserver.disconnect()")
             assert await page.get_by_label(re.compile("Archived cleanup fixture C")).count() == 0
             await page.get_by_label(re.compile("Archived cleanup fixture B")).check()
             await page.get_by_role("combobox").select_option("cache")
-            await page.get_by_role("button", name="Preview cleanup", exact=True).click()
+            await page.get_by_role("button", name="Review cleanup", exact=True).click()
             await page.get_by_label("I confirm removal of the previewed temporary data.").check()
             await page.get_by_role("button", name="Clear temporary data", exact=True).click()
             await page.get_by_text(re.compile(r"Cleanup completed[.]")).wait_for(timeout=20000)
@@ -181,6 +241,7 @@ async def verify(url, work):
             assert manual_status_reads == 2 and lost_cleanup_replies == 2
             await page.get_by_role("button", name="DeepBridge", exact=True).click()
             await page.get_by_text("synthetic-worker", exact=True).wait_for(timeout=20000)
+            await capture("deepbridge-activity")
 
             async def native_api(path, body):
                 return await page.evaluate(
@@ -204,8 +265,9 @@ async def verify(url, work):
                 {"op": "preview", "mode": "cache", "ids": ["cleanup-fixture-B"]},
             )
             assert blocked["status"] == 409 and "background jobs are active" in blocked["error"]
-            await page.get_by_text(re.compile("Child agent")).wait_for(timeout=10000)
+            await page.get_by_text(re.compile("Child agent")).first.wait_for(timeout=10000)
             await page.get_by_role("tab", name="Updates", exact=True).click()
+            await capture("deepbridge-updates")
             await page.get_by_role("button", name="Stage and validate", exact=True).click()
             activate = page.get_by_role("button", name="Activate when idle", exact=True)
             await activate.wait_for(timeout=20000)
@@ -234,12 +296,13 @@ async def verify(url, work):
                 .click(timeout=20000)
             )
             await page.get_by_text("Inspected action receipt", exact=True).wait_for(timeout=20000)
+            await capture("deepbridge-recovery")
             assert (
                 await page.get_by_role("button", name="Recheck confirmed GET", exact=True).count()
                 == 0
             )
             await page.get_by_role("button", name="Show provider login window", exact=True).click()
-            await page.get_by_text("provider_window_focused", exact=True).wait_for()
+            await page.get_by_text("provider window focused", exact=True).wait_for()
             await (
                 page.get_by_role("group", name="c" * 12, exact=True)
                 .get_by_role("button", name="Inspect receipt", exact=True)
@@ -259,6 +322,10 @@ async def verify(url, work):
             await page.get_by_text("resumed", exact=True).wait_for()
             await page.get_by_role("button", name="Inspect chat", exact=True).click()
             await page.get_by_role("dialog").wait_for(state="hidden")
+            await page.get_by_role("button", name="Recovery inspect fixture", exact=True).wait_for(
+                timeout=20000
+            )
+            await page.get_by_text("Synthetic cleanup fixture E", exact=True).wait_for()
             await page.get_by_role("button", name="Settings", exact=True).click()
             await page.get_by_role("button", name="Skills & labs", exact=True).click()
             phase("recovery_verified")
@@ -274,6 +341,7 @@ async def verify(url, work):
             await skill.get_by_role("button", name="Promote", exact=True).click()
             await skill.get_by_role("button", name="Available", exact=True).wait_for(timeout=20000)
             assert await skill.get_by_role("button", name="Available", exact=True).is_disabled()
+            await capture("skills")
             phase("skills_verified")
             await page.screenshot(path=str(ROOT / ".tmp/settings-skills-preview.png"))
             await page.get_by_role("button", name="Target budgets", exact=True).click()
@@ -287,6 +355,7 @@ async def verify(url, work):
             await page.get_by_label("Requests per window", exact=True).fill("99")
             await page.get_by_role("button", name="Refresh policy", exact=True).click()
             assert await page.get_by_label("Requests per window", exact=True).input_value() == "12"
+            await capture("budgets")
             await page.get_by_label("Target", exact=True).select_option("d" * 16)
             assert (
                 await page.get_by_label("Requests per window", exact=True).input_value() == "1000"
@@ -317,6 +386,7 @@ async def verify(url, work):
             ).check()
             await page.get_by_role("button", name="Save reviewed outcome", exact=True).click()
             await page.get_by_text("Reviewed outcome saved.", exact=True).wait_for(timeout=15000)
+            await capture("retest")
             await page.get_by_label(re.compile("Include review")).check()
             await page.get_by_role("button", name="Prepare redacted bundle", exact=True).click()
             await page.get_by_text("Review redacted document", exact=True).click()
@@ -373,6 +443,8 @@ async def verify(url, work):
                 await page.get_by_text("Sanitized fixture preview", exact=True).wait_for(
                     timeout=15000
                 )
+                if case == "malformed_response":
+                    await capture("rehearsal")
                 run = page.get_by_role("button", name="Run local rehearsal", exact=True)
                 assert await run.is_disabled()
                 await page.get_by_label(
@@ -388,9 +460,21 @@ async def verify(url, work):
             await page.screenshot(path=str(ROOT / ".tmp/settings-rehearsal-preview.png"))
             await page.emulate_media(color_scheme="dark")
             await page.set_viewport_size({"width": 640, "height": 800})
-            assert await page.locator(".db-settings").evaluate(
-                "el=>el.scrollWidth<=el.clientWidth+1"
+            for label in icon_names:
+                await page.get_by_role("button", name=label, exact=True).click()
+                await capture("narrow-" + label.lower().replace(" ", "-").replace("&", "and"))
+            dark_text = await page.locator(".db-settings").evaluate(
+                "el=>getComputedStyle(el).color"
             )
+            await page.emulate_media(color_scheme="light")
+            await page.set_viewport_size({"width": 1460, "height": 1050})
+            await page.wait_for_function(
+                "previous=>getComputedStyle(document.querySelector('.db-settings')).color!==previous",
+                arg=dark_text,
+            )
+            for label in icon_names:
+                await page.get_by_role("button", name=label, exact=True).click()
+                await capture("light-" + label.lower().replace(" ", "-").replace("&", "and"))
             await page.screenshot(path=str(ROOT / ".tmp/settings-narrow-preview.png"))
             assert not errors, errors
             await page.get_by_role("button", name="Chat cleanup", exact=True).click()
@@ -402,6 +486,8 @@ async def verify(url, work):
                 "lost_cleanup_replies_reconciled": lost_cleanup_replies == 2,
                 "bulk_selection_available": True,
                 "deleted_chat_removed": True,
+                "native_process_preserved": True,
+                "no_reconnecting_during_deletion": True,
                 "other_chat_preserved": True,
                 "cache_only_keeps_chat": True,
                 "activity_dashboard": True,
@@ -411,6 +497,10 @@ async def verify(url, work):
                 "uncertain_receipt_inspection": True,
                 "settings_integration": True,
                 "distinct_native_settings_icons": True,
+                "shared_styled_controls": True,
+                "all_custom_sections_narrow_layout": True,
+                "light_and_dark_settings": True,
+                "cleanup_search_preserves_selection": True,
                 "skill_evaluation_and_promotion": True,
                 "shared_budget_settings": True,
                 "reviewed_retest_export": True,

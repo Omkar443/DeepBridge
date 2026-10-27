@@ -9,7 +9,7 @@ export function createFeatureSections(React,ui){
       catch(e){setError(e.message);}finally{setBusy(false);}}
     const rows=data?[...data.items,...data.native.personal].filter(item=>(source==='all'||item.source===source)&&item.name.includes(query.toLowerCase())).sort((a,b)=>Number(b.lab_registered)-Number(a.lab_registered)||a.name.localeCompare(b.name)):[];
     const shown=rows.slice(page*20,(page+1)*20);
-    return ui.section('Skills & labs','Inspect installed skills, actual session discovery and version-bound local evaluations.',
+    return ui.section('Skills & labs','Find your skills, check session availability and validate versions before promotion.',
       ui.status(error,true),ui.status(notice),!data?ui.empty('Loading skill readiness…'):h(React.Fragment,null,
         ui.status(data.receipt_warning,true),
         data.promotion_recovery?.blocked.length>0&&ui.status('A retained skill promotion needs inspection. Previous files are preserved.',true),
@@ -17,20 +17,20 @@ export function createFeatureSections(React,ui){
         !data.native.discovery_complete&&ui.status('Skill discovery is incomplete. Availability is not confirmed.',true),
         h('div',{className:'db-grid'},ui.field('Find a skill',h('input',{type:'search',value:query,placeholder:'Skill name',onChange:e=>{setQuery(e.target.value);setPage(0);}})),
           ui.field('Source',h('select',{value:source,onChange:e=>{setSource(e.target.value);setPage(0);}},h('option',{value:'all'},'All sources'),h('option',{value:'bundled'},'Bundled with DeepBridge'),h('option',{value:'personal_windows'},'Personal · Windows'),h('option',{value:'personal_wsl'},'Personal · WSL'),h('option',{value:'project'},'Project')))),
-        h('p',{className:'db-muted'},rows.length+' installed entries · '+data.native.available.length+' available in this scope'),
+        h('div',{className:'db-list-heading'},h('span',null,rows.length+' installed entries'),h('span',null,data.native.available.length+' available in this scope')),
         ...shown.map(item=>{
           const available=data.native.available.find(s=>s.name===item.name),matching=available?.version===item.version;
           const ready=item.integrity==='valid'&&item.dependencies.every(dep=>dep.available),passed=item.evaluation?.state==='passed';
-          return ui.row(item.name,h('div',null,h('small',null,item.source.replaceAll('_',' ')+' · '+ui.short(item.version)),
+          return ui.row(item.name,h('div',null,h('small',null,({bundled:'Bundled with DeepBridge',personal_windows:'Personal · Windows',personal_wsl:'Personal · WSL',project:'Project'})[item.source]||item.source.replaceAll('_',' ')),
             h('p',null,!data.native.discovery_complete?'Availability unverified':available?(matching?'Available · version matches':'Available · another version wins'):'Not available in this scope'),
             item.lab_registered?h('p',null,'Evaluation: '+(item.evaluation?.state||'not_evaluated').replaceAll('_',' ')):h('small',null,'No registered lab'),
             item.dependencies.length>0&&h('p',null,item.dependencies.map(dep=>dep.name+': '+(dep.available?'ready':'missing')).join(' · ')),
             ui.details('Readiness details',{version:item.version,evaluation:item.evaluation,available,integrity:item.integrity})),
             item.lab_registered&&ui.actions(ui.button('Evaluate',()=>act('evaluate_skill',item),busy||data.running||!ready),
-              ui.button(matching?'Available':'Promote',()=>act('promote_skill',item),busy||!passed||!ready||matching)),item.id);
+              ui.button(matching?'Available':'Promote',()=>act('promote_skill',item),busy||!passed||!ready||matching,{tone:matching?'secondary':'primary'})),item.id);
         }),!shown.length&&ui.empty('No skills match this selection.'),
         ui.actions(ui.button('Previous',()=>setPage(page-1),page===0),h('small',null,'Page '+(page+1)),ui.button('Next',()=>setPage(page+1),(page+1)*20>=rows.length)),
-        h('p',{className:'db-muted'},'Evaluated versions cover every bundle resource; other versions identify the skill definition. Labs check local controls, not a remote target or model behavior.')));
+        h('details',null,h('summary',null,'About skill versions and evaluations'),h('p',null,'Evaluated versions cover every bundle resource; other versions identify the skill definition. Labs check local controls, not a remote target or model behavior.'))));
   };}
   function budgets(request){return function Budgets(){
     const [data,setData]=React.useState(null),[target,setTarget]=React.useState(null),[draft,setDraft]=React.useState(null);
@@ -58,14 +58,14 @@ export function createFeatureSections(React,ui){
           item.budget.uncertain_requests>0&&ui.status(item.budget.uncertain_requests+' uncertain transfer(s) charged conservatively.'),
           item.budget.overrun_bytes>0&&ui.status('In-flight transfers exceeded their reservations. Further dispatch uses the charged total.',true),
           revision!==null&&revision!==item.budget.revision&&ui.status('Policy changed elsewhere. Refresh it before saving.',true),
-          draft&&h('div',null,ui.field('Enforce shared limits',h('input',{type:'checkbox',checked:draft.enabled,onChange:e=>setDraft({...draft,enabled:e.target.checked})})),
+          draft&&ui.surface('Shared limit policy','These allowances apply across managed activity for this target.',ui.field('Enforce shared limits',h('input',{type:'checkbox',checked:draft.enabled,onChange:e=>setDraft({...draft,enabled:e.target.checked})})),
             h('div',{className:'db-grid'},numeric('Requests per window','requests'),numeric('Window · seconds','window_seconds'),
               numeric('Concurrent requests','concurrency'),numeric('Requests per second','requests_per_second'),
               numeric('Download allowance · MiB','download_bytes',1024**2,.0625),numeric('Response capture ceiling · MiB','response_reservation_bytes',1024**2,.0625),
               numeric('Estimated spending limit · USD','spend_limit_microusd',1e6,.001),numeric('Estimated cost per request · USD','estimated_request_microusd',1e6,.000001)),
-            ui.actions(ui.button('Save shared limits',save,busy||item.budget.active>0||revision!==item.budget.revision),
+            ui.actions(ui.button('Save shared limits',save,busy||item.budget.active>0||revision!==item.budget.revision,{tone:'primary'}),
               ui.button('Refresh policy',()=>{setDraft({...item.budget.policy});setRevision(item.budget.revision);setNotice('');},busy))),
-          h('p',{className:'db-muted'},'Reservations are checked before automated dispatch. Browser transfers already in flight may overrun a reservation; measured overruns remain charged. Manual login browsing is separate. Spending uses your configured estimate, not a provider invoice.'),
+          h('details',null,h('summary',null,'How shared limits are measured'),h('p',null,'Reservations are checked before automated dispatch. Browser transfers already in flight may overrun a reservation; measured overruns remain charged. Manual login browsing is separate. Spending uses your configured estimate, not a provider invoice.')),
           ui.details('Shared ledger details',item.budget))));
   };}
   return [{id:'deepbridge-skills',label:'Skills & labs',order:50,create:skills},

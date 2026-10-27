@@ -47,7 +47,7 @@ def status_body(response):
 def parser():
     result = argparse.ArgumentParser(
         prog="deepbridge",
-        description="Start Windows DeepSeek automation and WSL Harness together.",
+        description="Start the DeepBridge Harness workspace and Windows browser gateway together.",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""Examples:
   deepbridge --think                   Start/reuse Harness with DeepThink
@@ -516,6 +516,7 @@ def full_history_presets(
         "recovery-ui",
         "chat-cleanup",
         "operations",
+        "branding",
     ):
         module = directory / name
         shutil.copytree(ROOT / "harness" / name, module, dirs_exist_ok=True)
@@ -525,6 +526,12 @@ def full_history_presets(
                 link.unlink()
             if not link.exists():
                 link.symlink_to(dependencies.resolve(), target_is_directory=True)
+    # Cleanup must execute the admitted worker, even if a newer release is on disk.
+    executor = directory / "chat-cleanup/executor/app/cli"
+    executor.mkdir(parents=True, exist_ok=True)
+    for name in ("native_cleanup_worker.py", "chat_cleanup.py", "files.py", "__init__.py"):
+        shutil.copy2(ROOT / "app/cli" / name, executor / name)
+    shutil.copy2(ROOT / "app/__init__.py", executor.parent / "__init__.py")
     # Native filesystem provider reads bodies on demand. No source repository or
     # external skills installation is required on the destination computer.
     labs = ROOT / "harness/skill-labs.json"
@@ -675,9 +682,42 @@ def harness_overlay(path, args, timeout, presets=None):
                     "disabled": True,
                 },
                 {"id": "web-search-deepseek", "disabled": True},
+                {"id": "ui-brand-official", "disabled": True},
+                {
+                    "id": "agent-loop",
+                    "disabled": True,
+                },
+                {
+                    "id": "workspace",
+                    "disabled": True,
+                },
+                {
+                    "id": "session-projection-cache",
+                    "disabled": True,
+                },
                 {"id": "web", "config": {"searchProvider": "deepbridge-website"}},
                 {
                     "insert": [
+                        {
+                            "id": "deepbridge-branding",
+                            "name": str((presets.parent / "branding/index.mjs").resolve()),
+                        },
+                        {
+                            "id": "deepbridge-agent-loop",
+                            "name": str((presets.parent / "chat-cleanup/agent-loop.mjs").resolve()),
+                            "config": {"agents": []},
+                        },
+                        {
+                            "id": "deepbridge-workspace",
+                            "name": str((presets.parent / "chat-cleanup/workspace.mjs").resolve()),
+                        },
+                        {
+                            "id": "deepbridge-projection-cache",
+                            "name": str(
+                                (presets.parent / "chat-cleanup/projection-cache.mjs").resolve()
+                            ),
+                            "config": {"writeEveryEvents": 200, "writeIntervalMs": 5000},
+                        },
                         {
                             "id": "deepbridge-session-persistence",
                             "name": str((presets.parent / "recovery-ui/persistence.mjs").resolve()),
@@ -731,6 +771,10 @@ def harness_overlay(path, args, timeout, presets=None):
                                     / "storages"
                                 ),
                                 "stateRoot": str(presets.parent / "cleanup"),
+                                "worker": str(
+                                    presets.parent
+                                    / "chat-cleanup/executor/app/cli/native_cleanup_worker.py"
+                                ),
                             },
                         },
                         {
@@ -803,12 +847,14 @@ def install():
 
 
 def run_harness(args, directory, node, entry):
+    reuse_runtime = False
     while True:
-        result = _run_harness_once(args, directory, node, entry)
+        result = _run_harness_once(args, directory, node, entry, reuse_runtime=reuse_runtime)
         if result == "update_restart":
             restart_after_update(args)
         if result not in {"cleanup_restart", "update_restart"}:
             return result
+        reuse_runtime = result == "cleanup_restart"
 
 
 def restart_after_update(args):
@@ -829,7 +875,12 @@ def restart_after_update(args):
     ]
     if args.project:
         command += ["--project", str(args.project)]
+    # Gateway activation can retire its relay owner; restore that owned read
+    # channel before querying preferences for the replacement launcher.
     code, preferences = http_json(args.relay_port, "/internal/preferences")
+    if code == 0:
+        ensure_relay(args, args.api_port)
+        code, preferences = http_json(args.relay_port, "/internal/preferences")
     for _attempt in range(10):
         if code == 200 or code in {401, 403}:
             break
@@ -844,7 +895,26 @@ def restart_after_update(args):
     os.execv(sys.executable, command)
 
 
-def _run_harness_once(args, directory, node, entry):
+def prepare_harness(args, directory, entry, *, reuse_runtime=False):
+    overlay = directory / "harness.yml"
+    if reuse_runtime:
+        if not overlay.is_file():
+            raise RuntimeError("Prepared Harness configuration is missing; reconnect DeepBridge.")
+        # Cleanup changes storage, not code. Keep the admitted runtime rather
+        # than copying the whole library or activating pending source edits.
+        return overlay
+    _, preferences = http_json(args.relay_port, "/internal/preferences")
+    presets = full_history_presets(
+        directory,
+        entry,
+        args.relay_port,
+        request_timeout_seconds=preferences.get("request_timeout_seconds", 900),
+    )
+    harness_overlay(overlay, args, preferences.get("request_timeout_seconds", 900), presets)
+    return overlay
+
+
+def _run_harness_once(args, directory, node, entry, *, reuse_runtime=False):
     state = directory / "runtime.json"
     current = rpc(state)
     url_file = directory / "browser.json"
@@ -870,15 +940,7 @@ def _run_harness_once(args, directory, node, entry):
                 windows_helper(args, "open", {"url": browser["url"]})
         return 0
     port = choose_port(args.port)
-    _, preferences = http_json(args.relay_port, "/internal/preferences")
-    overlay = directory / "harness.yml"
-    presets = full_history_presets(
-        directory,
-        entry,
-        args.relay_port,
-        request_timeout_seconds=preferences.get("request_timeout_seconds", 900),
-    )
-    harness_overlay(overlay, args, preferences.get("request_timeout_seconds", 900), presets)
+    overlay = prepare_harness(args, directory, entry, reuse_runtime=reuse_runtime)
     environment = os.environ.copy()
     environment["SEEKBRIDGE_API_KEY"] = api_key()
     environment["PATH"] = str(node.parent) + os.pathsep + environment.get("PATH", "")

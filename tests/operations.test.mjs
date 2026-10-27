@@ -7,11 +7,25 @@ import {gatewayStream} from '../harness/project-memory/transport.mjs';
 import {lastConfirmedAction} from '../harness/operations/archive.mjs';
 import {promoteSkill,skillVersion} from '../harness/operations/skills.mjs';
 import {hash} from '../harness/operations/trace.mjs';
-import {gatewayRequest} from '../harness/operations/index.mjs';
+import {gatewayRequest,apply as installOperations} from '../harness/operations/index.mjs';
 import {DatabaseSync} from 'node:sqlite';
 import {mkdtempSync,mkdirSync,writeFileSync,rmSync} from 'node:fs';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
+
+test('changed disk source cannot queue a previously validated release',async()=>{
+  const root=mkdtempSync(join(tmpdir(),'update-queue-')),oldFetch=globalThis.fetch;
+  let handler,status=200,result;
+  globalThis.fetch=async()=>Response.json({state:'validated',candidate:'a'.repeat(64),disk:'b'.repeat(64)});
+  try {
+    installOperations({on(){},effect:fn=>fn(),connection:{requestRejection(){}},
+      webServer:{register:entry=>{handler=entry.handler;return()=>{};}}},
+      {gateway:'http://127.0.0.1:1',stateRoot:root,managedSkillRoot:join(root,'skills')});
+    const req={method:'POST',headers:{'content-type':'application/json'},async *[Symbol.asyncIterator](){yield JSON.stringify({op:'queue_update',candidate:'a'.repeat(64)});}};
+    await handler(req,{setHeader(){},writeHead:n=>{status=n;},end:value=>{result=JSON.parse(value);}});
+    assert.equal(status,409);assert.match(result.error,/Staged source changed/);
+  }finally{globalThis.fetch=oldFetch;rmSync(root,{recursive:true,force:true});}
+});
 
 function session(events=[]) {return {id:'synthetic',header:{cwd:'/project'},seq:events.length,eventAt:i=>({...events[i],seq:i})};}
 test('gateway outage explains recovery without replaying reads or submitted changes',async()=>{

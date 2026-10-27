@@ -245,6 +245,31 @@ def test_shared_evidence_does_not_block_explicit_context_deletion(tmp_path):
     assert archive_state(database, {"selected"})
 
 
+def test_live_cleanup_uses_the_leased_executor_without_legacy_restart_request(tmp_path):
+    state, sessions, archives, directory, protected, request, gateway = native_fixture(tmp_path)
+    name = "live-" + request["id"] + ".json"
+    request["inventory"]["metadata"] = []
+    (state / "request.json").write_text(json.dumps(request))
+    (state / "request.json").rename(state / name)
+    phases = []
+    result = execute(
+        state,
+        sessions,
+        archives,
+        gateway,
+        lease=lambda _p: nullcontext(),
+        metadata=phases.append,
+        request_name=name,
+    )
+    assert result["state"] == "completed" and result["reconnect"] is False
+    assert result["mode"] == "delete" and phases == ["verify", "delete"]
+    assert not directory.exists() and protected.is_file()
+    assert not (state / name).exists() and not (state / "request.json").exists()
+    assert execute(state, sessions, archives, gateway, request_name=name) is None
+    with pytest.raises(ValueError, match="request name"):
+        execute(state, sessions, archives, gateway, request_name="../request.json")
+
+
 def test_referenced_chat_context_deleted_while_other_chat_and_project_preserved(tmp_path):
     import sqlite3
 

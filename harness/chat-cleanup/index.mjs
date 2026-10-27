@@ -1,18 +1,21 @@
-import {mkdirSync,readFileSync,writeFileSync,linkSync,unlinkSync,existsSync,openSync,closeSync,fsyncSync,renameSync} from 'node:fs';
+import {mkdirSync,readFileSync,writeFileSync,linkSync,unlinkSync,existsSync,openSync,closeSync,fsyncSync,renameSync,readdirSync} from 'node:fs';
 import {join} from 'node:path';
 import {randomBytes} from 'node:crypto';
 import {hash,inventory} from './storage.mjs';
 import {metadata,clearLiveCache} from './metadata.mjs';
 import {allJobs} from '../operations/activity.mjs';
 import {selectChats} from './selection.mjs';
+import {runCleanupWorker} from './worker.mjs';
 
 export const name='deepbridge-chat-cleanup';
-export const inject=['webServer','connection','sessionPersistence','sessionQuery','workspaceRegistry','agents','jobs','sessions','sessionProjectionCache','storage'];
+export const inject=['webServer','connection','sessionPersistence','sessionQuery','workspaceRegistry','agents','agentLoop','jobs','sessions','sessionProjectionCache','storage'];
 export function apply(ctx,config) {
   if(!/^http:\/\/127\.0\.0\.1:\d+$/.test(config.gateway)) throw Error('Cleanup requires the owned gateway.');
   mkdirSync(config.stateRoot,{recursive:true,mode:0o700});
-  const plans=new Map();let committing=false;
+  const plans=new Map();let committing=false,deleting=false,activeId;
   const requestFile=join(config.stateRoot,'request.json');
+  // An interrupted live worker is evidence to inspect, never a job to replay.
+  const interrupted=()=>readdirSync(config.stateRoot).some(file=>/^live-[a-f0-9]{32}\.json$/.test(file));
   function receipt(id,value) {
     const target=join(config.stateRoot,id+'.json'),temporary=target+'.'+randomBytes(8).toString('hex');
     const fd=openSync(temporary,'wx',0o600);
@@ -20,7 +23,7 @@ export function apply(ctx,config) {
     try{renameSync(temporary,target);}finally{if(existsSync(temporary))unlinkSync(temporary);}
   }
   ctx.on('agent/pre-step',(_event,next)=>{
-    if(existsSync(requestFile)) throw Error('Chat cleanup is reconnecting Harness. Retry after it completes.');
+    if(deleting||existsSync(requestFile)) throw Error('Chat cleanup is in progress. Retry after it completes.');
     return next();
   });
   const idle=()=> {
@@ -61,12 +64,17 @@ export function apply(ctx,config) {
     if(body.op==='list') return {items:(await catalog()).rows};
     if(body.op==='status') {
       if(!/^[a-f0-9]{32}$/.test(body.id||'')) throw Error('Invalid cleanup receipt.');
+      if(deleting&&body.id===activeId)return {id:body.id,state:'running',mode:'delete',reconnect:false};
       const path=join(config.stateRoot,body.id+'.json');
-      return existsSync(path)?JSON.parse(readFileSync(path,'utf8')):{state:'pending'};
+      const value=existsSync(path)?JSON.parse(readFileSync(path,'utf8')):{state:'pending'};
+      if(!deleting&&existsSync(join(config.stateRoot,'live-'+body.id+'.json')))
+        return {...value,state:'unverified',error:'Cleanup was interrupted. Inspect its receipt before another cleanup; no actions were replayed.'};
+      return value;
     }
     if(body.op==='preview') {
       idle();
-      if(committing||existsSync(requestFile)) throw Error('A cleanup is already pending.');
+      if(interrupted())throw Error('An interrupted cleanup requires receipt inspection before another cleanup.');
+      if(committing||deleting||existsSync(requestFile)) throw Error('A cleanup is already pending.');
       if(!['cache','delete'].includes(body.mode)||!Array.isArray(body.ids)||body.ids.length<1||body.ids.length>50||new Set(body.ids).size!==body.ids.length)
         throw Error('Select 1–50 archived chats and a cleanup mode.');
       await ctx.sessionPersistence.flush();
@@ -93,11 +101,11 @@ export function apply(ctx,config) {
         referencedRecords:body.mode==='delete'?local.archives.reduce((n,a)=>n+(a.referencedRecords||0),0):0,
         cacheRecords:local.metadata,
         protectedProjects:local.protectedPaths,warnings:remote.blocked,
-        reconnect:body.mode==='delete'};
+        reconnect:false};
     }
     if(body.op==='commit') {
       idle();const plan=plans.get(body.id);
-      if(committing||!plan||plan.expires<Date.now()||existsSync(requestFile)) throw Error('Cleanup preview expired or another cleanup is pending.');
+      if(committing||deleting||!plan||plan.expires<Date.now()||existsSync(requestFile)) throw Error('Cleanup preview expired or another cleanup is pending.');
       committing=true;
       try {
         const keep=body.keep??[];
@@ -121,13 +129,45 @@ export function apply(ctx,config) {
             throw error;
           }
         }
+        if(typeof ctx.agentLoop.beginCleanup!=='function'||typeof ctx.workspaceRegistry.retireSessions!=='function')
+          throw Error('Seamless cleanup requires the current native lifecycle adapters. Reload Harness before cleanup.');
+        const ids=plan.headers.map(h=>h.id),release=ctx.agentLoop.beginCleanup(ids);
+        deleting=true;activeId=plan.id;
         const request={version:1,id:plan.id,mode:plan.mode,headers:plan.headers,
           inventory:plan.local,keep,gatewayToken:plan.remote.token,createdAt:Date.now()};
-        const temporary=requestFile+'.'+plan.id;
-        const fd=openSync(temporary,'wx',0o600);
-        try{writeFileSync(fd,JSON.stringify(request));fsyncSync(fd);}finally{closeSync(fd);}
-        try{linkSync(temporary,requestFile);}finally{unlinkSync(temporary);}
+        const liveFile=join(config.stateRoot,'live-'+plan.id+'.json'),temporary=liveFile+'.tmp';
+        try {
+          const fd=openSync(temporary,'wx',0o600);
+          try{writeFileSync(fd,JSON.stringify(request));fsyncSync(fd);}finally{closeSync(fd);}
+          try{linkSync(temporary,liveFile);}finally{unlinkSync(temporary);}
+        }catch(error){deleting=false;release();throw error;}
         plans.delete(body.id);
+        // Keep an owned task until it settles; lost HTTP replies never dispatch it again.
+        const task=(async()=>{
+          try {
+            for(const id of ids)ctx.sessionPersistence.cleanupBlocked.add(id);
+            await ctx.agentLoop.retireSessions(ids);
+            const result=await runCleanupWorker(config,plan.id,async(phase,token)=>{
+              if(phase==='gateway')return gateway('commit',{token});
+              if(phase==='verify')return metadata(config.storageRoot,ids,plan.local.metadata);
+              if(phase==='delete')return clearLiveCache(ctx,ids);
+              throw Error('Unknown cleanup worker phase.');
+            });
+            if(result.state==='completed') {
+              ctx.sessionPersistence.forgetRetired(ids);
+              await ctx.workspaceRegistry.retireSessions(ids);
+              for(const id of ids)ctx.emit('api-session/removed',id);
+            }else for(const id of ids)ctx.sessionPersistence.cleanupBlocked.delete(id);
+            receipt(plan.id,result);
+          }catch {
+            // Do not replay partial cleanup. Original durable worker counts remain inspectable.
+            let previous={};try{previous=JSON.parse(readFileSync(join(config.stateRoot,plan.id+'.json'),'utf8'));}catch{}
+            receipt(plan.id,{...previous,state:'unverified',mode:'delete',reconnect:false,
+              error:'Inspect this cleanup receipt before retrying. Remaining data was retained.'});
+          }finally{deleting=false;activeId=undefined;release();}
+        })();
+        task.catch(()=>{}); // A receipt write failure must not become an unhandled rejection.
+        ctx.effect(()=>()=>task,'chat-cleanup.live-retirement');
         return {state:'pending',id:plan.id};
       } finally {committing=false;}
     }

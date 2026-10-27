@@ -1,9 +1,10 @@
-# SeekBridge with DeepSeek Harness
+# DeepBridge Harness
 
 Verified on this system with the installed `dsh` **0.1.5-rc.3**, Node **24.21.0**,
 Kali WSL2, and the normally authenticated Windows Chromium profile. An actual headless
 harness run issued a `read` tool call, consumed its result, and returned `PONG`.
-The gateway is a local provider for the [official DeepSeek Harness](https://www.deepseek.com/en/harness/).
+The application uses the pinned upstream SDK with owned branding and integration;
+see [dependencies and attribution](UPSTREAM.md).
 
 ## Your Windows API + WSL dsh setup
 
@@ -218,7 +219,7 @@ actual checks are recorded in [VALIDATION.md](VALIDATION.md).
 
 ## Live thinking and large projects (0.2.4)
 
-Use **SeekBridge / DeepSeek UI · Harness** in the model selector. Thinking appears
+Use **DeepBridge** in the model selector. Thinking appears
 while DeepSeek generates it, followed by the final answer. The installed Harness
 adapter already supports `reasoning_content`; no Harness source patch is needed.
 Only the public thinking panel is captured. Status labels, user messages, and previous

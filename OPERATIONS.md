@@ -1,5 +1,19 @@
 # Harness operations
 
+The DeepBridge-owned Settings sections share a native-theme interface: consistent
+buttons and fields, responsive layouts, readable status notices, and expandable
+technical details. The built-in Harness sections retain their native appearance.
+Chat cleanup includes searchable archived chats, aligned size columns, a selected
+chat summary and a separate review step. Its explicit confirmation stays beside
+the permanent deletion action; file and protected-folder details remain available.
+
+Presentation primitives live in `harness/operations/ui.mjs`; their shared style
+source is `styles.mjs`. The client builders embed those styles in both owned
+clients, so no external assets or runtime stylesheet requests are required.
+After presentation changes, rebuild both clients and run the installed-SDK
+browser check. It exercises custom controls and captures desktop, narrow,
+light and dark layouts using only disposable data.
+
 Open native **Settings → DeepBridge** in Harness for Activity, Updates and
 Recovery. Skills & labs, Target budgets, Retest & reports, Offline rehearsal
 and Chat cleanup have their own settings sections. Controls inherit the native
